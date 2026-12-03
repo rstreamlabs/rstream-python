@@ -8,6 +8,7 @@ from rstream.config import ClientOptions, ResolvedClientOptions, TLSOptions
 from rstream.control import ControlChannel
 from rstream.engine_api import (
     ClientFilters,
+    ClientInventory,
     Event,
     EventStream,
     TunnelFilters,
@@ -22,6 +23,14 @@ from rstream.errors import (
     RstreamRuntimeError,
     RuntimeError,
     UnsupportedFeatureError,
+)
+from rstream.inventory import (
+    ClientChanged,
+    InventoryInitial,
+    InventorySnapshot,
+    InventoryStream,
+    TunnelChanged,
+    inventory_event,
 )
 from rstream.stable_domains import engine_hostname, generate_stable_domain
 from rstream.stream import RstreamStream
@@ -47,6 +56,8 @@ from rstream.webhooks import (
 def __getattr__(name: str) -> ModuleType:
     if name == "asgi":
         return import_module("rstream.asgi")
+    if name == "sync":
+        return import_module("rstream.sync")
     if name == "wsgi":
         return import_module("rstream.wsgi")
     raise AttributeError(f"module 'rstream' has no attribute {name!r}")
@@ -56,7 +67,9 @@ __all__ = [
     "HTTPCORS",
     "BytestreamTunnel",
     "Client",
+    "ClientChanged",
     "ClientFilters",
+    "ClientInventory",
     "ClientOptions",
     "ConfigurationError",
     "ControlChannel",
@@ -64,6 +77,9 @@ __all__ = [
     "EngineError",
     "Event",
     "EventStream",
+    "InventoryInitial",
+    "InventorySnapshot",
+    "InventoryStream",
     "ProtocolError",
     "ResolvedClientOptions",
     "RstreamError",
@@ -73,6 +89,7 @@ __all__ = [
     "ServerDetails",
     "TLSOptions",
     "TunnelAuth",
+    "TunnelChanged",
     "TunnelFilters",
     "TunnelInventory",
     "TunnelProperties",
@@ -87,7 +104,9 @@ __all__ = [
     "format_forwarding_address",
     "generate_signing_secret",
     "generate_stable_domain",
+    "inventory_event",
     "sign_payload",
+    "sync",
     "verify_event",
     "wsgi",
 ]

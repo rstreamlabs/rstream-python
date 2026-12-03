@@ -6,6 +6,7 @@ import asyncio
 from collections.abc import AsyncIterator, Awaitable, Mapping
 from contextlib import suppress
 from typing import TypeVar
+from weakref import WeakSet
 
 from rstream._proto import rstream_pb2 as pb
 from rstream.api import RstreamAPIClient, TokenCredentials, engine_from_project
@@ -20,11 +21,13 @@ from rstream.config import (
 from rstream.control import ControlChannel
 from rstream.engine_api import (
     ClientFilters,
+    ClientInventory,
     Event,
     EventStream,
     TunnelFilters,
     TunnelInventory,
     WatchTransport,
+    client_inventory_from_json,
     list_inventory,
     tunnel_inventory_from_json,
     watch_events,
@@ -32,6 +35,7 @@ from rstream.engine_api import (
 )
 from rstream.engine_discovery import EngineAPIDiscovery, has_client_certificate
 from rstream.errors import ConfigurationError, ProtocolError, RuntimeError
+from rstream.inventory import InventoryStream, snapshots
 from rstream.protocol import (
     engine_error_from_pb,
     message_with_open_control_channel_req,
@@ -119,6 +123,7 @@ class Client:
         self._resolved: ResolvedClientOptions | None = None
         self._controls: set[ControlChannel] = set()
         self._control_watchers: set[asyncio.Task[None]] = set()
+        self._streams: WeakSet[EventStream | InventoryStream] = WeakSet()
         self._closed = False
         self._engine_discovery = EngineAPIDiscovery()
 
@@ -330,7 +335,7 @@ class Client:
         *,
         filters: ClientFilters | None = None,
         limit: int | None = None,
-    ) -> list[Mapping[str, object]]:
+    ) -> list[ClientInventory]:
         """List live runtime clients from the engine inventory."""
         self._ensure_open()
         engine, token, tls = await self._engine_api_target()
@@ -339,13 +344,36 @@ class Client:
             params["limit"] = limit
         if filters is not None:
             params["filters"] = filters.to_json()
-        return await list_inventory(
+        rows = await list_inventory(
             engine=engine,
             token=token,
             path="/clients",
             params_json=params or None,
             tls=tls,
         )
+
+        return [client_inventory_from_json(row) for row in rows]
+
+    def watch_inventory(
+        self,
+        *,
+        tunnels: TunnelFilters | None = None,
+        clients: ClientFilters | None = None,
+        transport: WatchTransport = "sse",
+    ) -> InventoryStream:
+        """Follow both inventories, or only the categories with an explicit filter."""
+        self._ensure_open()
+        stream = InventoryStream(
+            snapshots(
+                lambda: self.watch(
+                    tunnels=tunnels, clients=clients, transport=transport
+                ),
+                clients=clients is not None or tunnels is None,
+                tunnels=tunnels is not None or clients is None,
+            )
+        )
+        self._streams.add(stream)
+        return stream
 
     def watch(
         self,
@@ -379,7 +407,9 @@ class Client:
             finally:
                 await source.aclose()
 
-        return EventStream(generate())
+        stream = EventStream(generate())
+        self._streams.add(stream)
+        return stream
 
     async def _engine_api_target(self) -> tuple[str, str | None, TLSOptions | None]:
         self._ensure_open()
@@ -394,6 +424,9 @@ class Client:
         if self._closed:
             return
         self._closed = True
+        for stream in tuple(self._streams):
+            await stream.aclose()
+        self._streams.clear()
         await self._engine_discovery.close()
         failure: BaseException | None = None
         for control in tuple(self._controls):
@@ -505,6 +538,11 @@ class Client:
         if resolved.project_endpoint is None:
             raise ConfigurationError(
                 "Engine is required but not configured.",
+                code="ERR_RSTREAM_ENGINE_REQUIRED",
+            )
+        if has_client_certificate(resolved.tls) and not resolved.token:
+            raise ConfigurationError(
+                "Configure the Engine address directly for this mTLS identity.",
                 code="ERR_RSTREAM_ENGINE_REQUIRED",
             )
         credentials = (
