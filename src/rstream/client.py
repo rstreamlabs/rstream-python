@@ -6,10 +6,16 @@ import asyncio
 from collections.abc import AsyncIterator, Awaitable, Mapping
 from contextlib import suppress
 from typing import TypeVar
+from urllib.parse import urlsplit
 from weakref import WeakSet
 
 from rstream._proto import rstream_pb2 as pb
-from rstream.api import RstreamAPIClient, TokenCredentials, engine_from_project
+from rstream.api import (
+    RstreamAPIClient,
+    TokenCredentials,
+    TunnelsProject,
+    engine_from_project,
+)
 from rstream.config import (
     ClientOptions,
     ResolvedClientOptions,
@@ -19,6 +25,19 @@ from rstream.config import (
     resolve_client_options,
 )
 from rstream.control import ControlChannel
+from rstream.credentials import (
+    ApplicationCredentials,
+    TurnCredentials,
+    TurnRelay,
+    _app_turn,
+    _credential_request,
+    _invalid,
+    _pat_turn,
+    _reference,
+    _relay_from_metadata,
+    _seconds,
+    _Unavailable,
+)
 from rstream.engine_api import (
     ClientFilters,
     ClientInventory,
@@ -27,6 +46,7 @@ from rstream.engine_api import (
     TunnelFilters,
     TunnelInventory,
     WatchTransport,
+    _httpx_verify,
     client_inventory_from_json,
     list_inventory,
     tunnel_inventory_from_json,
@@ -124,7 +144,9 @@ class Client:
         self._controls: set[ControlChannel] = set()
         self._control_watchers: set[asyncio.Task[None]] = set()
         self._streams: WeakSet[EventStream | InventoryStream] = WeakSet()
+        self._credential_tasks: set[asyncio.Task[TurnCredentials]] = set()
         self._closed = False
+        self._last_project: TunnelsProject | None = None
         self._engine_discovery = EngineAPIDiscovery()
 
     @classmethod
@@ -411,6 +433,120 @@ class Client:
         self._streams.add(stream)
         return stream
 
+    async def create_turn_credentials(
+        self,
+        *,
+        relay: TurnRelay | None = None,
+        application: ApplicationCredentials | None = None,
+        server_public_key_hex: str | None = None,
+        ttl_seconds: int = 600,
+    ) -> TurnCredentials:
+        """Obtain TURN credentials for this project, preferring local derivation."""
+        self._ensure_open()
+        resolved = await self._get_resolved()
+        self._ensure_open()
+        task = asyncio.create_task(
+            self._turn_credentials(
+                resolved,
+                relay,
+                application,
+                server_public_key_hex,
+                _seconds(ttl_seconds),
+            )
+        )
+        self._credential_tasks.add(task)
+        try:
+            return await asyncio.wait_for(task, resolved.operation_timeout)
+        finally:
+            self._credential_tasks.discard(task)
+
+    async def _turn_credentials(
+        self,
+        resolved: ResolvedClientOptions,
+        relay: TurnRelay | None,
+        application: ApplicationCredentials | None,
+        public_key: str | None,
+        ttl: int,
+    ) -> TurnCredentials:
+        endpoint = resolved.project_endpoint
+        if endpoint:
+            _reference(endpoint)
+        cert = has_client_certificate(resolved.tls)
+        token = None if resolved.no_token else resolved.token
+        if application is not None and (cert or token):
+            raise _invalid("Configure one identity for TURN credentials.")
+        if public_key is not None and application is None:
+            raise _invalid("A TURN public key requires application credentials.")
+        if not (application or token or cert):
+            raise _invalid("TURN credentials require an authenticated identity.")
+        # A cached context must never redirect credentials to a different project.
+        host = (
+            urlsplit("https://" + resolved.engine).hostname if resolved.engine else None
+        )
+        if endpoint and host and host.split(".")[0] != endpoint:
+            raise _invalid("The configured project endpoint must match the Engine.")
+        project = self._last_project
+        if not relay and endpoint:
+            metadata = (
+                project.turn_metadata
+                if project and project.endpoint == endpoint
+                else resolved.turn_metadata
+            )
+            relay = _relay_from_metadata(metadata)
+        api = resolved.api_url.rstrip("/")
+        if not cert and endpoint and relay:
+            if token:
+                local = _pat_turn(token, endpoint, relay, ttl)
+                if local is not None:
+                    return local
+            if application:
+                application._key()
+                if public_key is None:
+                    with suppress(_Unavailable):
+                        public_key = await _credential_request(
+                            f"{api}/keyrings/turn/{relay.realm}.spki.der.hex",
+                            public_key=True,
+                        )
+                if public_key is not None:
+                    return _app_turn(application, endpoint, relay, ttl, public_key)
+        if application:
+            token = application._sign({"permissions": ["turn.credentials.create"]}, 60)
+        headers = {"Authorization": f"Bearer {token}"} if token else {}
+        body: dict[str, object] = {"ttlSeconds": ttl}
+        if not cert and endpoint:
+            try:
+                value = await _credential_request(
+                    f"{api}/api/projects/tunnels/resolve/{endpoint}/turn-server/credentials",
+                    payload=body,
+                    headers={**resolved.control_plane_headers, **headers},
+                )
+                return TurnCredentials._parse(value)
+            except _Unavailable:
+                if not resolved.engine and not (
+                    project and project.endpoint == endpoint
+                ):
+                    raise
+        engine = resolved.engine
+        if not engine and project and project.endpoint == endpoint:
+            engine = engine_from_project(project, resolved.region)
+        if engine is None:
+            raise _invalid("Configure an Engine address for this identity.")
+        if resolved.tls and resolved.tls.insecure_skip_verify:
+            raise _invalid("Credential issuance requires verified Engine TLS.")
+        if cert:
+            engine = await self._engine_discovery.resolve(engine, resolved.tls)
+        return TurnCredentials._parse(
+            await _credential_request(
+                f"https://{engine}/api/turn-server/credentials",
+                payload=body,
+                headers={} if cert else headers,
+                verify=_httpx_verify(resolved.tls),
+                server_name=resolved.tls.server_name
+                if resolved.tls and not cert
+                else None,
+            )
+        )
+
     async def _engine_api_target(self) -> tuple[str, str | None, TLSOptions | None]:
         self._ensure_open()
         resolved = await self._get_resolved()
@@ -427,6 +563,11 @@ class Client:
         for stream in tuple(self._streams):
             await stream.aclose()
         self._streams.clear()
+        pending = tuple(self._credential_tasks)
+        for task in pending:
+            task.cancel()
+        if pending:
+            await asyncio.gather(*pending, return_exceptions=True)
         await self._engine_discovery.close()
         failure: BaseException | None = None
         for control in tuple(self._controls):
@@ -553,6 +694,7 @@ class Client:
             control_plane_headers=resolved.control_plane_headers,
             credentials=credentials,
         ).resolve_tunnels_project(resolved.project_endpoint)
+        self._last_project = project
         engine = engine_from_project(project, resolved.region)
         if for_stable_hostname and resolved.region is not None:
             # The regional control endpoint and public tunnel domain can differ.

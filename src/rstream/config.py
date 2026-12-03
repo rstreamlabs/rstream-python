@@ -77,6 +77,7 @@ class ResolvedClientOptions:
     token: str | None
     zero_rtt: bool
     tunnel_transport: str
+    turn_metadata: Mapping[str, object] = field(default_factory=dict)
 
 
 @dataclass(frozen=True)
@@ -125,6 +126,7 @@ class _ContextConfig:
     project_endpoint: str | None = None
     region: str | None = None
     transport: _TransportConfig | None = None
+    turn_metadata: Mapping[str, object] = field(default_factory=dict)
 
 
 @dataclass(frozen=True)
@@ -145,6 +147,7 @@ class _ResolvedConfig:
     tls: TLSOptions | None = None
     token: str | None = None
     tunnel_transport: str | None = None
+    turn_metadata: Mapping[str, object] = field(default_factory=dict)
 
 
 @dataclass(frozen=True)
@@ -293,6 +296,9 @@ async def resolve_client_options(options: ClientOptions) -> ResolvedClientOption
         if options.no_token is not None
         else token is None and not _tls_has_client_certificate(tls),
         project_endpoint=project_endpoint,
+        turn_metadata=config.turn_metadata
+        if config.project_endpoint == project_endpoint
+        else {},
         region=region,
         tls=tls,
         token=token,
@@ -462,6 +468,7 @@ def _resolve_config(
             options.control_plane_headers,
         ),
         context_engine=context.engine if context else None,
+        turn_metadata=context.turn_metadata if context else {},
         engine=explicit_engine,
         project_endpoint=context.project_endpoint if context else None,
         region=context.region if context else None,
@@ -543,6 +550,11 @@ def _context_config(value: Mapping[str, object]) -> _ContextConfig:
         auth=_auth_config(value.get("auth")),
         engine=_normalize_optional(_string(value.get("engine"))),
         project_endpoint=_normalize_optional(_string(value.get("projectEndpoint"))),
+        turn_metadata={
+            k: value[k]
+            for k in ("turnDomain", "turnRealm", "turnPort", "turnsPort")
+            if k in value
+        },
         region=_normalize_optional(_string(value.get("region"))),
         transport=_transport_config(value.get("transport")),
     )
