@@ -107,6 +107,23 @@ async def test_offline_vectors(kind: str, monkeypatch: pytest.MonkeyPatch) -> No
     request.assert_not_awaited()
 
 
+async def test_engine_address_alone_cannot_identify_local_turn_project(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr("rstream.credentials.time.time", lambda: VECTOR["now"])
+    request = AsyncMock(return_value=ISSUED)
+    monkeypatch.setattr("rstream.client._credential_request", request)
+    async with Client(
+        token=VECTOR["pat"]["token"], engine="127.0.0.1:9443", read_config_file=False
+    ) as client:
+        result = await client.create_turn_credentials(relay=RELAY)
+    assert result.username == "issued"
+    assert request.await_args is not None
+    assert request.await_args.args == (
+        "https://127.0.0.1:9443/api/turn-server/credentials",
+    )
+
+
 async def test_engine_only_and_managed_authority_selection(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:

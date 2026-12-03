@@ -493,11 +493,10 @@ class Client:
                 else resolved.turn_metadata
             )
             relay = _relay_from_metadata(metadata)
-        target = endpoint or (host.split(".")[0] if host else None)
         api = resolved.api_url.rstrip("/")
-        if not cert and target and relay:
+        if not cert and endpoint and relay:
             if token:
-                local = _pat_turn(token, target, relay, ttl)
+                local = _pat_turn(token, endpoint, relay, ttl)
                 if local is not None:
                     return local
             if application:
@@ -509,7 +508,7 @@ class Client:
                             public_key=True,
                         )
                 if public_key is not None:
-                    return _app_turn(application, target, relay, ttl, public_key)
+                    return _app_turn(application, endpoint, relay, ttl, public_key)
         if application:
             token = application._sign({"permissions": ["turn.credentials.create"]}, 60)
         headers = {"Authorization": f"Bearer {token}"} if token else {}
