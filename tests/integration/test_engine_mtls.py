@@ -203,7 +203,9 @@ def test_discovery_rejects_untrusted_authorities_and_paths(url: str) -> None:
         )
 
 
-async def test_certificate_only_turn_reuses_anonymous_discovery(engine_pair):
+async def test_certificate_only_turn_reuses_anonymous_discovery(
+    engine_pair: tuple[str, TLSOptions, dict[str, int]],
+) -> None:
     engine, tls, calls = engine_pair
     async with Client(engine=engine, tls=tls, read_config_file=False) as client:
         for _ in range(2):

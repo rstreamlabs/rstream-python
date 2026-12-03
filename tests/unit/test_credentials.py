@@ -36,7 +36,9 @@ def decode(part: str) -> bytes:
     return base64.urlsafe_b64decode(part + "=" * (-len(part) % 4))
 
 
-def test_scoped_local_token_is_independently_verifiable(monkeypatch):
+def test_scoped_local_token_is_independently_verifiable(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
     monkeypatch.setattr("rstream.credentials.time.time", lambda: VECTOR["now"])
     app = ApplicationCredentials(
         VECTOR["app"]["clientId"], VECTOR["app"]["clientSecret"]
@@ -49,6 +51,7 @@ def test_scoped_local_token_is_independently_verifiable(monkeypatch):
     key = serialization.load_der_private_key(
         bytes.fromhex(app.client_secret), password=None
     )
+    assert isinstance(key, ec.EllipticCurvePrivateKey)
     der = utils.encode_dss_signature(
         int.from_bytes(actual[:66], "big"), int.from_bytes(actual[66:], "big")
     )
@@ -74,7 +77,7 @@ def test_scoped_local_token_is_independently_verifiable(monkeypatch):
 
 
 @pytest.mark.parametrize("kind", ["pat", "app"])
-async def test_offline_vectors(kind, monkeypatch):
+async def test_offline_vectors(kind: str, monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr("rstream.credentials.time.time", lambda: VECTOR["now"])
     request = AsyncMock(side_effect=AssertionError("unexpected network call"))
     monkeypatch.setattr("rstream.client._credential_request", request)
@@ -104,11 +107,14 @@ async def test_offline_vectors(kind, monkeypatch):
     request.assert_not_awaited()
 
 
-async def test_engine_only_and_managed_authority_selection(monkeypatch):
+async def test_engine_only_and_managed_authority_selection(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
     request = AsyncMock(return_value=ISSUED)
     monkeypatch.setattr("rstream.client._credential_request", request)
     client = Client(token="fixture", engine="p.engine.test", read_config_file=False)
     await client.create_turn_credentials()
+    assert request.await_args is not None
     assert (
         request.await_args.args[0]
         == "https://p.engine.test/api/turn-server/credentials"
@@ -143,7 +149,9 @@ async def test_engine_only_and_managed_authority_selection(monkeypatch):
     request.assert_not_awaited()
 
 
-async def test_delegation_has_explicit_project_and_permissions(monkeypatch):
+async def test_delegation_has_explicit_project_and_permissions(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
     request = AsyncMock(return_value={"token": "child"})
     monkeypatch.setattr("rstream.api._credential_request", request)
     api = RstreamAPIClient(
@@ -151,16 +159,19 @@ async def test_delegation_has_explicit_project_and_permissions(monkeypatch):
     )
     grant = EngineTokenGrant("project_1", list_clients=True)
     assert await api.create_token(grant, ttl_seconds=30) == "child"
+    assert request.await_args is not None
     assert request.await_args.args == ("https://managed.test/api/tokens",)
     params = request.await_args.kwargs
     assert params["headers"] == {"Authorization": "Bearer parent"}
     assert params["payload"] == grant._params(30)
 
 
-async def test_close_cancels_pending_credential_request(monkeypatch):
+async def test_close_cancels_pending_credential_request(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
     entered = asyncio.Event()
 
-    async def pending(*args, **kwargs):
+    async def pending(*args: object, **kwargs: object) -> None:
         entered.set()
         await asyncio.Future()
 
@@ -173,7 +184,9 @@ async def test_close_cancels_pending_credential_request(monkeypatch):
         await task
 
 
-async def test_cached_project_relay_avoids_extra_managed_call(monkeypatch):
+async def test_cached_project_relay_avoids_extra_managed_call(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
     from rstream.api import TunnelsProject
 
     monkeypatch.setattr("rstream.credentials.time.time", lambda: VECTOR["now"])
@@ -202,7 +215,9 @@ async def test_cached_project_relay_avoids_extra_managed_call(monkeypatch):
     request.assert_not_awaited()
 
 
-async def test_keyring_unavailable_can_issue_bad_key_is_terminal(monkeypatch):
+async def test_keyring_unavailable_can_issue_bad_key_is_terminal(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
     app = ApplicationCredentials(
         VECTOR["app"]["clientId"], VECTOR["app"]["clientSecret"]
     )
