@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from collections.abc import Mapping
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from urllib.parse import quote, urljoin
 
 from rstream.config import (
@@ -12,6 +12,7 @@ from rstream.config import (
     _normalize_region,
     normalize_engine_address,
 )
+from rstream.credentials import EngineTokenGrant, _credential_request
 from rstream.errors import ConfigurationError, RuntimeError
 
 
@@ -19,7 +20,7 @@ from rstream.errors import ConfigurationError, RuntimeError
 class TokenCredentials:
     """Bearer token credentials for rstream HTTP APIs."""
 
-    token: str
+    token: str = field(repr=False)
 
 
 @dataclass(frozen=True)
@@ -43,6 +44,7 @@ class TunnelsProject:
     engine_port: int
     routing: str
     regional_endpoints: tuple[TunnelsProjectRegionalEndpoint, ...] = ()
+    turn_metadata: Mapping[str, object] = field(default_factory=dict)
 
 
 class RstreamAPIClient:
@@ -72,6 +74,33 @@ class RstreamAPIClient:
             f"/api/projects/tunnels/resolve/{quote(normalized)}"
         )
         return _project_from_json(data)
+
+    async def create_token(
+        self, grant: EngineTokenGrant, *, ttl_seconds: int = 60
+    ) -> str:
+        """Delegate a project-scoped token through the managed Control plane."""
+        if self.credentials is None or not self.credentials.token:
+            raise ConfigurationError(
+                "Delegation requires bearer credentials.",
+                code="ERR_RSTREAM_CREDENTIALS",
+            )
+        value = await _credential_request(
+            self.api_url + "/api/tokens",
+            payload=grant._params(ttl_seconds),
+            headers={
+                **self.control_plane_headers,
+                "Authorization": "Bearer " + self.credentials.token,
+            },
+        )
+        if (
+            not isinstance(value, dict)
+            or not isinstance(value.get("token"), str)
+            or not value["token"]
+        ):
+            raise RuntimeError(
+                "Missing delegated token.", code="ERR_RSTREAM_API_INVALID_RESPONSE"
+            )
+        return str(value["token"])
 
     async def request_json(self, path: str) -> Mapping[str, object]:
         try:
@@ -173,6 +202,11 @@ def _project_from_json(data: Mapping[str, object]) -> TunnelsProject:
         domain=domain,
         engine_port=engine_port,
         routing=_string_required(data, "routing"),
+        turn_metadata={
+            k: data[k]
+            for k in ("domain", "turnDomain", "turnRealm", "turnPort", "turnsPort")
+            if k in data
+        },
         regional_endpoints=_regional_endpoints_from_json(data.get("regionalEndpoints")),
     )
 

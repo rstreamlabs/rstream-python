@@ -137,3 +137,27 @@ discovery work.
 
 Use the [tunnel guide](002-tunnels.md) for stream lifetimes and
 creation options.
+
+## Backend credentials
+
+A trusted service holding a P-521 application key can sign a short-lived Engine
+token locally. Install the `credentials` extra and grant the actions required by the
+recipient. A project ID scopes the grant.
+
+```python
+from rstream import ApplicationCredentials, EngineTokenGrant
+
+grant = EngineTokenGrant(project_id, list_tunnels=True, tunnel_fields=("id", "name"))
+token = ApplicationCredentials(client_id, client_secret).sign_token(grant)
+```
+
+A backend with a bearer authorized for delegation can call
+`await api.create_token(grant)` on `RstreamAPIClient`. A certificate-only device
+uses its enrolled identity directly on the Engine.
+
+`await client.create_turn_credentials()` returns the ICE URLs and their lifetime.
+An eligible PAT uses relay coordinates from the selected context or an explicit
+`TurnRelay`. An application can supply its public TURN key with its application
+credentials for offline derivation. Certificate-only clients use the dedicated
+Engine authority. Managed project bearers can request issuance through the
+Control plane.

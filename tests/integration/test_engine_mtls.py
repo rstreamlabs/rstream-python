@@ -35,6 +35,17 @@ async def engine_pair(
         assert request.transport.get_extra_info("peercert")
         assert "Authorization" not in request.headers
         calls["authenticated"] += 1
+        if request.path == "/api/turn-server/credentials":
+            assert request.method == "POST"
+            assert await request.json() == {"ttlSeconds": 19}
+            return web.json_response(
+                {
+                    "username": "issued",
+                    "credential": "proof",
+                    "urls": ["turn:relay.test:3478"],
+                    "ttl": 19,
+                }
+            )
         if request.path == "/api/sse":
             return web.Response(
                 text='data: {"type":"client.connected"}\n\n',
@@ -50,6 +61,7 @@ async def engine_pair(
 
     api = web.Application()
     api.router.add_get("/api/{path}", authenticated)
+    api.router.add_post("/api/turn-server/credentials", authenticated)
     api_runner = web.AppRunner(api)
     await api_runner.setup()
     api_site = web.TCPSite(api_runner, "127.0.0.1", 0, ssl_context=server_tls)
@@ -189,3 +201,12 @@ def test_discovery_rejects_untrusted_authorities_and_paths(url: str) -> None:
             },
             "project.engine.test:443",
         )
+
+
+async def test_certificate_only_turn_reuses_anonymous_discovery(engine_pair):
+    engine, tls, calls = engine_pair
+    async with Client(engine=engine, tls=tls, read_config_file=False) as client:
+        for _ in range(2):
+            issued = await client.create_turn_credentials(ttl_seconds=19)
+            assert issued.username == "issued" and issued.ttl == 19
+    assert calls == {"discovery": 1, "authenticated": 2}
