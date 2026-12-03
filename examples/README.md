@@ -8,6 +8,8 @@ with signed deliveries and need no Engine.
 
 | Example | Purpose |
 | --- | --- |
+| [api-list-inventory](api-list-inventory) | List online clients and tunnels from a blocking program. |
+| [api-watch-tunnels](api-watch-tunnels) | Maintain an online tunnel registry with asyncio. |
 | [private-dial](private-dial) | Make an HTTP request through a private byte stream. |
 | [fastapi-tunnel](fastapi-tunnel) | Publish a FastAPI app through the direct ASGI helper. |
 | [flask-tunnel](flask-tunnel) | Publish a Flask app through the direct WSGI helper. |
