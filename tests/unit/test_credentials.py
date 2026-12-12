@@ -107,6 +107,43 @@ async def test_offline_vectors(kind: str, monkeypatch: pytest.MonkeyPatch) -> No
     request.assert_not_awaited()
 
 
+@pytest.mark.parametrize(
+    ("hints", "local"),
+    [
+        ({"turn_relay_allocate": True}, True),
+        ({"turn_relay_allocate": True, "permissions": []}, False),
+        ({"turn_relay_allocate": "true"}, False),
+        ({}, False),
+    ],
+)
+async def test_pat_allocation_hint(
+    hints: dict[str, object], local: bool, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr("rstream.credentials.time.time", lambda: VECTOR["now"])
+    request = AsyncMock(return_value=ISSUED)
+    monkeypatch.setattr("rstream.client._credential_request", request)
+    claims = {
+        "type": "pat",
+        "token_endpoint": "token-1",
+        "exp": VECTOR["now"] + 30,
+        **hints,
+    }
+    encoded = base64.urlsafe_b64encode(json.dumps(claims).encode()).decode().rstrip("=")
+    async with Client(
+        token=f"e30.{encoded}.proof",
+        project_endpoint="project",
+        api_url="https://api.example.test",
+        read_config_file=False,
+    ) as client:
+        result = await client.create_turn_credentials(relay=RELAY, ttl_seconds=60)
+    if local:
+        assert result.username == f"v1:{VECTOR['now'] + 30}:pat:project:token-1"
+        request.assert_not_awaited()
+    else:
+        assert result.username == "issued"
+        request.assert_awaited_once()
+
+
 async def test_engine_address_alone_cannot_identify_local_turn_project(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:

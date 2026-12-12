@@ -354,20 +354,17 @@ def _pat_turn(
     now = int(time.time())
     if type(expiry) is int and expiry <= now:
         raise _invalid("The personal access token has expired.")
-    permissions = claims.get("permissions")
     endpoint = claims.get("token_endpoint") or claims.get("tokendpoint")
-    if (
-        type(expiry) is not int
-        or not isinstance(endpoint, str)
-        or "permissions" not in claims
-        or (
-            permissions is not None
-            and (
-                not isinstance(permissions, list)
-                or "turn.relay.allocate" not in permissions
-            )
-        )
-    ):
+    if type(expiry) is not int or not isinstance(endpoint, str):
+        return None
+    if "permissions" in claims:
+        permissions = claims["permissions"]
+        if permissions is not None and (
+            not isinstance(permissions, list)
+            or "turn.relay.allocate" not in permissions
+        ):
+            return None
+    elif claims.get("turn_relay_allocate") is not True:
         return None
     return _local_turn(
         hashlib.sha256(token.encode()).digest(),
