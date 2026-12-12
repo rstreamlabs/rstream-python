@@ -8,6 +8,7 @@ from typing import cast
 
 import httpx
 import pytest
+from websockets.exceptions import InvalidMessage
 
 import rstream
 from rstream.engine_api import EventStream, _sse_payloads, event_from_json
@@ -122,6 +123,13 @@ def test_retry_policy_preserves_tls_and_policy_denials() -> None:
                 "denied", code="ERR_RSTREAM_ENGINE_API_HTTP", details={"status": status}
             )
         )
+    invalid = InvalidMessage("malformed upgrade response")
+    assert not _retryable(invalid)
+    eof = EOFError()
+    eof.__cause__ = ssl.SSLCertVerificationError("untrusted")
+    invalid.__cause__ = eof
+    assert not _retryable(invalid)
+
     network = httpx.ConnectError("handshake")
     network.__cause__ = ssl.SSLCertVerificationError("untrusted")
     assert not _retryable(network)
