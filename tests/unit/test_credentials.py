@@ -108,16 +108,20 @@ async def test_offline_vectors(kind: str, monkeypatch: pytest.MonkeyPatch) -> No
 
 
 @pytest.mark.parametrize(
-    ("hints", "local"),
+    ("header", "extra_claims", "local"),
     [
-        ({"turn_relay_allocate": True}, True),
-        ({"turn_relay_allocate": True, "permissions": []}, False),
-        ({"turn_relay_allocate": "true"}, False),
-        ({}, False),
+        ({"rstream_turn_relay_allocate": True}, {}, True),
+        ({"rstream_turn_relay_allocate": True}, {"permissions": []}, False),
+        ({"rstream_turn_relay_allocate": "true"}, {}, False),
+        ({}, {"turn_relay_allocate": True}, False),
+        ({}, {}, False),
     ],
 )
 async def test_pat_allocation_hint(
-    hints: dict[str, object], local: bool, monkeypatch: pytest.MonkeyPatch
+    header: dict[str, object],
+    extra_claims: dict[str, object],
+    local: bool,
+    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     monkeypatch.setattr("rstream.credentials.time.time", lambda: VECTOR["now"])
     request = AsyncMock(return_value=ISSUED)
@@ -126,11 +130,14 @@ async def test_pat_allocation_hint(
         "type": "pat",
         "token_endpoint": "token-1",
         "exp": VECTOR["now"] + 30,
-        **hints,
+        **extra_claims,
     }
-    encoded = base64.urlsafe_b64encode(json.dumps(claims).encode()).decode().rstrip("=")
+
+    def encode(part: dict[str, object]) -> str:
+        return base64.urlsafe_b64encode(json.dumps(part).encode()).decode().rstrip("=")
+
     async with Client(
-        token=f"e30.{encoded}.proof",
+        token=f"{encode(header)}.{encode(claims)}.proof",
         project_endpoint="project",
         api_url="https://api.example.test",
         read_config_file=False,
