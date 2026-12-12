@@ -1,5 +1,28 @@
 # Changelog
 
+## [0.9.0](https://github.com/rstreamlabs/rstream-python/compare/v0.8.2...v0.9.0) (2026-12-12)
+
+
+### Features
+
+* issue scoped Engine tokens and obtain TURN credentials ([#31](https://github.com/rstreamlabs/rstream-python/issues/31)) ([0e14fdf](https://github.com/rstreamlabs/rstream-python/commit/0e14fdff65b8410711131681e51ec4db19d25919))
+* watch typed Engine inventory through reconnects ([5fa2812](https://github.com/rstreamlabs/rstream-python/commit/5fa2812c65f8217df0c78f515523280aed8ae8a4))
+
+
+### Bug Fixes
+
+* keep unbound TURN bearers off saved management endpoints ([5390499](https://github.com/rstreamlabs/rstream-python/commit/539049995a7509ebe14395c6e96fba8ec8f051d6))
+* read the TURN allocation hint from the signed PAT header ([3afc5ca](https://github.com/rstreamlabs/rstream-python/commit/3afc5ca5f9e13d78ffde8e1c4382df9f85b6e59e))
+* read the TURN allocation hint from the signed PAT header ([1ff9a93](https://github.com/rstreamlabs/rstream-python/commit/1ff9a936d2301a39d142cb1a608c0557e393fe2d))
+* recognize relay allocation on scoped personal tokens ([1f7452b](https://github.com/rstreamlabs/rstream-python/commit/1f7452bf03342827f0d005a48cfd289d96524f8a))
+* retry inventory after EOF during a WebSocket handshake ([030da35](https://github.com/rstreamlabs/rstream-python/commit/030da3521e947dea87c1195bc7ad8a2bac958d21))
+
+
+### Documentation
+
+* run the FastAPI example directly from the first guide ([7430b06](https://github.com/rstreamlabs/rstream-python/commit/7430b06d02ba6ac145f6c4aadd9db5f58e3e6161))
+* run the FastAPI example directly from the first guide ([5ec1881](https://github.com/rstreamlabs/rstream-python/commit/5ec18817e872bcd9ca43f27e0650989680dd316a))
+
 ## [0.8.2](https://github.com/rstreamlabs/rstream-python/compare/v0.8.1...v0.8.2) (2026-11-22)
 
 
