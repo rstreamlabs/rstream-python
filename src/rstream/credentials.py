@@ -305,17 +305,26 @@ class TurnCredentials:
         )
 
 
-def _pat_claims(token: str) -> dict[str, object] | None:
-    parts = token.split(".")
-    if len(parts) != 3 or len(parts[1]) > 32768:
+def _token_segment(encoded: str, limit: int) -> dict[str, object] | None:
+    if len(encoded) > limit:
         return None
     try:
         raw: object = json.loads(
-            base64.urlsafe_b64decode(parts[1] + "=" * (-len(parts[1]) % 4))
+            base64.b64decode(
+                encoded + "=" * (-len(encoded) % 4), altchars=b"-_", validate=True
+            )
         )
-    except (ValueError, UnicodeError):
+    except (ValueError, UnicodeError, RecursionError):
         return None
-    if not isinstance(raw, dict) or raw.get("type") != "pat":
+    return raw if isinstance(raw, dict) else None
+
+
+def _pat_claims(token: str) -> dict[str, object] | None:
+    parts = token.split(".", 3)
+    if len(parts) != 3:
+        return None
+    raw = _token_segment(parts[1], 32768)
+    if raw is None or raw.get("type") != "pat":
         return None
     if (
         raw.get("token_endpoint")
@@ -364,8 +373,10 @@ def _pat_turn(
             or "turn.relay.allocate" not in permissions
         ):
             return None
-    elif claims.get("turn_relay_allocate") is not True:
-        return None
+    else:
+        header = _token_segment(token.partition(".")[0], 4096)
+        if header is None or header.get("rstream_turn_relay_allocate") is not True:
+            return None
     return _local_turn(
         hashlib.sha256(token.encode()).digest(),
         "pat",
