@@ -95,7 +95,7 @@ class RstreamAPIClient:
         if (
             not isinstance(value, dict)
             or not isinstance(value.get("token"), str)
-            or not value["token"]
+            or not value["token"].strip()
         ):
             raise RuntimeError(
                 "Missing delegated token.", code="ERR_RSTREAM_API_INVALID_RESPONSE"

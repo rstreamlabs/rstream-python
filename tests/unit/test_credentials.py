@@ -181,6 +181,10 @@ async def test_delegation_has_explicit_project_and_permissions(
     params = request.await_args.kwargs
     assert params["headers"] == {"Authorization": "Bearer parent"}
     assert params["payload"] == grant._params(30)
+    for malformed in ({}, {"token": "   "}, {"token": 7}):
+        request.return_value = malformed
+        with pytest.raises(RstreamRuntimeError, match="Missing delegated token"):
+            await api.create_token(grant)
 
 
 async def test_close_cancels_pending_credential_request(
