@@ -140,24 +140,31 @@ creation options.
 
 ## Backend credentials
 
-A trusted service holding a P-521 application key can sign a short-lived Engine
-token locally. Install the `credentials` extra and grant the actions required by the
-recipient. A project ID scopes the grant.
+A trusted service can issue a short-lived Engine token for one project. The
+grant below lets the recipient list tunnel IDs and names. Use the project ID
+for the grant and keep the signing key on the server.
 
 ```python
-from rstream import ApplicationCredentials, EngineTokenGrant
+from rstream import EngineTokenGrant, EngineTokenIssuer
 
+issuer = await EngineTokenIssuer.from_env()
 grant = EngineTokenGrant(project_id, list_tunnels=True, tunnel_fields=("id", "name"))
-token = ApplicationCredentials(client_id, client_secret).sign_token(grant)
+token = await issuer.create_token(grant, ttl_seconds=60)
 ```
 
-A backend with a bearer authorized for delegation can call
-`await api.create_token(grant)` on `RstreamAPIClient`. A certificate-only device
-uses its enrolled identity directly on the Engine.
+With `RSTREAM_CLIENT_ID` and `RSTREAM_CLIENT_SECRET`, the issuer signs locally
+using the `credentials` extra. Otherwise it uses a managed context or a bearer
+configured with `RSTREAM_AUTHENTICATION_TOKEN` and `RSTREAM_API_URL`.
+Delegation requires `account.tokens.create`. To choose the authority explicitly,
+use `ApplicationCredentials.sign_token` or `await api.create_token(grant)` on
+`RstreamAPIClient`.
 
-`await client.create_turn_credentials()` returns the ICE URLs and their lifetime.
-An eligible PAT uses relay coordinates from the selected context or an explicit
-`TurnRelay`. An application can supply its public TURN key with its application
-credentials for offline derivation. Certificate-only clients use the dedicated
-Engine authority. Managed project bearers can request issuance through the
-Control plane.
+`await client.create_turn_credentials()` returns the ICE URLs and short-lived
+relay credentials. The client prefers local derivation with an eligible PAT
+and relay data. A service can also pass an application identity with
+`application=`. Managed projects can request issuance from the Control plane.
+Certificate-only devices use their Engine directly.
+
+Use `mode="local"` to require offline derivation. An application also needs
+the relay and its public key. The `"engine"` and `"control_plane"` modes
+contact only the selected authority.

@@ -260,3 +260,133 @@ async def test_keyring_unavailable_can_issue_bad_key_is_terminal(
             application=app, relay=RELAY, server_public_key_hex="00"
         )
     request.assert_not_awaited()
+
+
+async def test_backend_issuer_selects_one_authority(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    from rstream import EngineTokenIssuer
+
+    request = AsyncMock(return_value={"token": "delegated"})
+    monkeypatch.setattr("rstream.api._credential_request", request)
+    monkeypatch.setenv("RSTREAM_CONFIG", str(tmp_path / "empty.yaml"))
+    monkeypatch.setenv("RSTREAM_CLIENT_ID", VECTOR["app"]["clientId"])
+    monkeypatch.setenv("RSTREAM_CLIENT_SECRET", VECTOR["app"]["clientSecret"])
+    monkeypatch.delenv("RSTREAM_AUTHENTICATION_TOKEN", raising=False)
+    grant = EngineTokenGrant("project_1", list_tunnels=True)
+    issuer = await EngineTokenIssuer.from_env()
+    token = await issuer.create_token(grant)
+    payload = json.loads(decode(token.split(".")[1]))
+    assert payload["resources"] == grant._params(60)["resources"]
+    monkeypatch.setenv("RSTREAM_AUTHENTICATION_TOKEN", "device")
+    with pytest.raises(ConfigurationError, match="one backend"):
+        await EngineTokenIssuer.from_env()
+    monkeypatch.delenv("RSTREAM_CLIENT_SECRET")
+    with pytest.raises(ConfigurationError, match="both"):
+        await EngineTokenIssuer.from_env()
+    monkeypatch.delenv("RSTREAM_CLIENT_ID")
+    monkeypatch.delenv("RSTREAM_API_URL", raising=False)
+    monkeypatch.setenv("RSTREAM_ENGINE", "edge.test:443")
+    with pytest.raises(ConfigurationError, match="RSTREAM_API_URL"):
+        await EngineTokenIssuer.from_env()
+    request.assert_not_awaited()
+    monkeypatch.setenv("RSTREAM_API_URL", "https://managed.test")
+    issuer = await EngineTokenIssuer.from_env()
+    assert await issuer.create_token(grant) == "delegated"
+    assert request.await_args is not None
+    assert request.await_args.kwargs["payload"] == grant._params(60)
+    request.assert_awaited_once()
+
+
+async def test_explicit_turn_modes_do_not_fall_back(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    request = AsyncMock(return_value=ISSUED)
+    monkeypatch.setattr("rstream.client._credential_request", request)
+    async with Client(
+        token="fixture",
+        engine="p.edge.test",
+        project_endpoint="p",
+        api_url="https://managed.test",
+        read_config_file=False,
+    ) as client:
+        with pytest.raises(ConfigurationError, match="Local TURN"):
+            await client.create_turn_credentials(mode="local", relay=RELAY)
+        request.assert_not_awaited()
+        await client.create_turn_credentials(mode="engine")
+        request.assert_awaited_once()
+        assert request.await_args is not None
+        assert (
+            request.await_args.args[0]
+            == "https://p.edge.test/api/turn-server/credentials"
+        )
+        request.reset_mock()
+        request.side_effect = _Unavailable("offline")
+        with pytest.raises(_Unavailable):
+            await client.create_turn_credentials(mode="control_plane")
+        assert request.await_args.args[0].startswith("https://managed.test/")
+        request.assert_awaited_once()
+    request.reset_mock()
+    async with Client(
+        project_endpoint="p", read_config_file=False, no_token=True
+    ) as client:
+        app = ApplicationCredentials(
+            VECTOR["app"]["clientId"], VECTOR["app"]["clientSecret"]
+        )
+        with pytest.raises(ConfigurationError, match="Local TURN"):
+            await client.create_turn_credentials(
+                mode="local", application=app, relay=RELAY
+            )
+        result = await client.create_turn_credentials(
+            mode="local",
+            application=app,
+            relay=RELAY,
+            server_public_key_hex=VECTOR["app"]["serverPublicKeyHex"],
+        )
+        assert ":app:p:" in result.username
+    request.assert_not_awaited()
+
+
+async def test_device_context_does_not_authorize_delegation(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    from rstream import EngineTokenIssuer
+
+    path = tmp_path / "device.yaml"
+    for name in (
+        "RSTREAM_API_URL",
+        "RSTREAM_AUTHENTICATION_TOKEN",
+        "RSTREAM_CLIENT_ID",
+        "RSTREAM_CLIENT_SECRET",
+        "RSTREAM_CONTEXT",
+        "RSTREAM_ENGINE",
+    ):
+        monkeypatch.delenv(name, raising=False)
+    monkeypatch.setenv("RSTREAM_CONFIG", str(path))
+    context = """defaults:
+  context:
+    name: device
+contexts:
+  - name: device
+    engine: p.example.test:443
+    projectEndpoint: p
+    auth:
+      token:
+        storage:
+          kind: inline
+          value: device
+"""
+    path.write_text(context)
+    request = AsyncMock(return_value=ISSUED)
+    monkeypatch.setattr("rstream.client._credential_request", request)
+    with pytest.raises(ConfigurationError, match="RSTREAM_API_URL"):
+        await EngineTokenIssuer.from_env()
+    async with Client() as client:
+        await client.create_turn_credentials()
+    assert (
+        request.await_args is not None
+        and request.await_args.args[0]
+        == "https://p.example.test:443/api/turn-server/credentials"
+    )
+    path.write_text(context + "    apiUrl: https://managed.example.test\n")
+    await EngineTokenIssuer.from_env()

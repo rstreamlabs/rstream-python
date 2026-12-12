@@ -78,6 +78,7 @@ class ResolvedClientOptions:
     zero_rtt: bool
     tunnel_transport: str
     turn_metadata: Mapping[str, object] = field(default_factory=dict)
+    managed_identity: bool = False
 
 
 @dataclass(frozen=True)
@@ -139,6 +140,7 @@ class _ConfigFile:
 @dataclass(frozen=True)
 class _ResolvedConfig:
     api_url: str
+    linked_context: bool = False
     control_plane_headers: Mapping[str, str] = field(default_factory=dict)
     context_engine: str | None = None
     engine: str | None = None
@@ -280,6 +282,10 @@ async def resolve_client_options(options: ClientOptions) -> ResolvedClientOption
         api_url=_first_defined(options.api_url, env.api_url, config.api_url)
         or DEFAULT_API_URL,
         control_plane_headers=dict(config.control_plane_headers),
+        managed_identity=bool(
+            _normalize_api_url(_first_defined(options.api_url, env.api_url))
+            or (config.linked_context and not options.token and not env.token)
+        ),
         engine=normalize_engine_address(
             _first_defined(
                 options.engine,
@@ -467,6 +473,7 @@ def _resolve_config(
             env.control_plane_headers,
             options.control_plane_headers,
         ),
+        linked_context=bool(context_api_url),
         context_engine=context.engine if context else None,
         turn_metadata=context.turn_metadata if context else {},
         engine=explicit_engine,

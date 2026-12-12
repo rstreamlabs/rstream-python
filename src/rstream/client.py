@@ -5,7 +5,7 @@ from __future__ import annotations
 import asyncio
 from collections.abc import AsyncIterator, Awaitable, Mapping
 from contextlib import suppress
-from typing import TypeVar
+from typing import Literal, TypeVar
 from urllib.parse import urlsplit
 from weakref import WeakSet
 
@@ -440,8 +440,11 @@ class Client:
         application: ApplicationCredentials | None = None,
         server_public_key_hex: str | None = None,
         ttl_seconds: int = 600,
+        mode: Literal["auto", "local", "engine", "control_plane"] = "auto",
     ) -> TurnCredentials:
-        """Obtain TURN credentials for this project, preferring local derivation."""
+        """Prefer local TURN derivation. An explicit mode disables fallback."""
+        if mode not in ("auto", "local", "engine", "control_plane"):
+            raise _invalid("Unknown TURN credential mode.")
         self._ensure_open()
         resolved = await self._get_resolved()
         self._ensure_open()
@@ -452,6 +455,7 @@ class Client:
                 application,
                 server_public_key_hex,
                 _seconds(ttl_seconds),
+                mode,
             )
         )
         self._credential_tasks.add(task)
@@ -467,6 +471,7 @@ class Client:
         application: ApplicationCredentials | None,
         public_key: str | None,
         ttl: int,
+        mode: str,
     ) -> TurnCredentials:
         endpoint = resolved.project_endpoint
         if endpoint:
@@ -486,7 +491,12 @@ class Client:
         if endpoint and host and host.split(".")[0] != endpoint:
             raise _invalid("The configured project endpoint must match the Engine.")
         project = self._last_project
-        if not relay and endpoint:
+        if mode == "control_plane" and (cert or not endpoint):
+            raise _invalid(
+                "Control plane issuance requires a managed project and a token or key."
+            )
+        use_local = mode in ("auto", "local")
+        if use_local and not relay and endpoint:
             metadata = (
                 project.turn_metadata
                 if project and project.endpoint == endpoint
@@ -494,14 +504,14 @@ class Client:
             )
             relay = _relay_from_metadata(metadata)
         api = resolved.api_url.rstrip("/")
-        if not cert and endpoint and relay:
+        if use_local and not cert and endpoint and relay:
             if token:
                 local = _pat_turn(token, endpoint, relay, ttl)
                 if local is not None:
                     return local
             if application:
                 application._key()
-                if public_key is None:
+                if public_key is None and mode == "auto":
                     with suppress(_Unavailable):
                         public_key = await _credential_request(
                             f"{api}/keyrings/turn/{relay.realm}.spki.der.hex",
@@ -509,11 +519,21 @@ class Client:
                         )
                 if public_key is not None:
                     return _app_turn(application, endpoint, relay, ttl, public_key)
+        if mode == "local":
+            raise _invalid(
+                "Local TURN requires valid credentials and complete relay data."
+            )
         if application:
             token = application._sign({"permissions": ["turn.credentials.create"]}, 60)
         headers = {"Authorization": f"Bearer {token}"} if token else {}
         body: dict[str, object] = {"ttlSeconds": ttl}
-        if not cert and endpoint:
+        managed = (
+            mode == "control_plane"
+            or resolved.managed_identity
+            or not resolved.engine
+            or application is not None
+        )
+        if managed and mode != "engine" and not cert and endpoint:
             try:
                 value = await _credential_request(
                     f"{api}/api/projects/tunnels/resolve/{endpoint}/turn-server/credentials",
@@ -522,8 +542,8 @@ class Client:
                 )
                 return TurnCredentials._parse(value)
             except _Unavailable:
-                if not resolved.engine and not (
-                    project and project.endpoint == endpoint
+                if mode != "auto" or not (
+                    resolved.engine or (project and project.endpoint == endpoint)
                 ):
                     raise
         engine = resolved.engine

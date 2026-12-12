@@ -39,6 +39,7 @@ from rstream.inventory import (
     TunnelChanged,
     inventory_event,
 )
+from rstream.issuer import EngineTokenIssuer
 from rstream.stable_domains import engine_hostname, generate_stable_domain
 from rstream.stream import RstreamStream
 from rstream.tunnel import BytestreamTunnel, format_forwarding_address
@@ -84,6 +85,7 @@ __all__ = [
     "CreateTunnelOptions",
     "EngineError",
     "EngineTokenGrant",
+    "EngineTokenIssuer",
     "Event",
     "EventStream",
     "InventoryInitial",
