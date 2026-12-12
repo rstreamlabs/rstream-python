@@ -26,6 +26,35 @@ async def test_real_engine_certificate_http_inventory() -> None:
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize("transport", ["sse", "websocket"])
+async def test_real_engine_inventory_lifecycle(
+    transport: rstream.WatchTransport,
+) -> None:
+    if not real_engine_enabled():
+        pytest.skip("Set RSTREAM_PYTHON_E2E_ENGINE to run the inventory lifecycle.")
+    name = f"python-inventory-{uuid.uuid4().hex[:12]}"
+    filters = rstream.TunnelFilters(name=name, status="online")
+    async with (
+        real_engine_client(zero_rtt=False) as client,
+        await client.connect() as control,
+        client.watch_inventory(tunnels=filters, transport=transport) as snapshots,
+    ):
+        assert not (await asyncio.wait_for(anext(snapshots), 5)).tunnels
+        tunnel = await control.create_tunnel(name=name, publish=False)
+        try:
+            created = await asyncio.wait_for(anext(snapshots), 5)
+            assert [row.properties.id for row in created.tunnels] == [tunnel.id]
+            assert [
+                row.properties.id for row in await client.list_tunnels(filters=filters)
+            ] == [tunnel.id]
+            assert await client.list_clients(
+                filters=rstream.ClientFilters(status="online")
+            )
+        finally:
+            await control.close_tunnel(tunnel.id)
+        assert not (await asyncio.wait_for(anext(snapshots), 5)).tunnels
+
+
 async def test_real_engine_private_bytestream_matrix() -> None:
     if not real_engine_enabled():
         pytest.skip(

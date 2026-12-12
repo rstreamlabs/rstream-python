@@ -30,12 +30,13 @@ async def main() -> None:
     async with rstream.Client.from_env() as client:
         for entry in await client.list_tunnels():
             print(entry.properties.id, entry.status, flush=True)
-        async with client.watch() as events:
-            async for event in events:
-                if event.type == "state.initial" and event.object is not None:
-                    print("snapshot", event.object.get("tunnels", []), flush=True)
-                else:
-                    print(event.type, flush=True)
+        async with client.watch_inventory(
+            tunnels=rstream.TunnelFilters(status="online")
+        ) as snapshots:
+            async for snapshot in snapshots:
+                print("last known" if snapshot.stale else "current", flush=True)
+                for entry in snapshot.tunnels:
+                    print(entry.properties.id, entry.properties.name, flush=True)
 
 
 with suppress(KeyboardInterrupt):
@@ -44,22 +45,18 @@ with suppress(KeyboardInterrupt):
 
 Run `python watch_tunnels.py`. While it is running, start and stop
 a [sample tunnel](000-http-applications.md) in a second terminal
-using the same project. Look for `tunnel.created` and `tunnel.deleted`
-with the `id` field selected, or replacement snapshots otherwise.
-The script closes the watch on Ctrl+C.
+using the same project. Each update contains the complete visible list.
+On disconnection the previous list is marked stale until the next Engine
+snapshot. The script closes the subscription on Ctrl+C.
 
-If the application needs a narrower set, use
-`filters=rstream.TunnelFilters(labels={"role": "worker"})` for
-`list_tunnels` and the same filter as `tunnels=filters` for `watch`.
-Set that label on tunnel creation. To maintain a live view, replace it
-at every `state.initial` and apply the subsequent create, update and
-delete events. The watch can send a new snapshot on an existing
-connection as well as after reconnecting.
+Use `clients=rstream.ClientFilters(status="online")` to follow clients, or
+pass both filters to follow both categories. The list methods accept
+`filters` and an optional `limit`. For individual events, use `client.watch()`
+and `rstream.inventory_event(event)` to decode inventory changes.
 
-Call `await client.list_clients(filters=...)` with a `rstream.ClientFilters`
-instance to list runtime clients. Pass the same filter to `client.watch(clients=...)`
-to watch client changes. A context needs permission and scope to see those
-resources. Both list methods accept a `limit` for a bounded result.
+A blocking program can use [the synchronous list example](../../examples/api-list-inventory)
+and `rstream.sync.InventoryClient.watch_inventory()`. In asyncio services, use
+[the async watch example](../../examples/api-watch-tunnels).
 
 The default transport is server-sent events. Install the `realtime` extra
 and use `transport="websocket"` if the application requires WebSockets.

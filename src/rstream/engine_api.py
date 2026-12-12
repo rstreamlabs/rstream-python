@@ -7,12 +7,14 @@ runtime token, and stream real-time events from ``/api/sse`` or
 
 from __future__ import annotations
 
+import asyncio
 import json
 import ssl
 from collections.abc import AsyncGenerator, AsyncIterator, Mapping
+from contextlib import aclosing
 from dataclasses import dataclass, field
 from datetime import datetime
-from typing import Any, Literal
+from typing import Any, Generic, Literal, TypedDict, TypeVar, cast
 
 from rstream.config import TLSOptions, create_ssl_context
 from rstream.errors import RuntimeError
@@ -98,6 +100,47 @@ class ClientFilters:
         return out
 
 
+class ClientInventory(TypedDict, total=False):
+    """Visible Engine client fields. A projected field is absent from the dict."""
+
+    id: str
+    status: str
+    user_id: str
+    workspace_id: str
+    project_id: str
+    cluster_id: str
+    endpoint: str
+    plan: str
+    provider: str
+    region: str
+    agent: str
+    channel: str
+    version: str
+    os: str
+    arch: str
+    protocol_version: str
+    labels: dict[str, str]
+
+
+def client_inventory_from_json(row: Mapping[str, object]) -> ClientInventory:
+    for key in ClientInventory.__annotations__:
+        if key not in row:
+            continue
+        value = row[key]
+        if key == "labels":
+            if isinstance(value, dict) and all(
+                isinstance(k, str) and isinstance(v, str) for k, v in value.items()
+            ):
+                continue
+        elif isinstance(value, str):
+            continue
+        raise RuntimeError(
+            f"Invalid Engine client field {key!r}.",
+            code="ERR_RSTREAM_ENGINE_API_PAYLOAD",
+        )
+    return cast(ClientInventory, dict(row))
+
+
 @dataclass(frozen=True)
 class TunnelInventory:
     """One live tunnel as reported by the engine inventory."""
@@ -181,29 +224,43 @@ def tunnel_properties_from_json(data: Mapping[str, object]) -> TunnelProperties:
     )
 
 
-class EventStream:
-    """Async iterator over engine events, also usable as an async context manager.
+_T = TypeVar("_T")
 
-    Iterating with ``async for`` works directly. Wrapping the stream in
-    ``async with`` guarantees the underlying connection is closed when the
-    block exits, including on cancellation.
-    """
 
-    def __init__(self, source: AsyncIterator[Event]) -> None:
+class _OwnedStream(Generic[_T]):
+    def __init__(self, source: AsyncIterator[_T]) -> None:
         self._source = source
+        self._closed = False
+        self._read: asyncio.Future[_T] | None = None
 
-    def __aiter__(self) -> EventStream:
+    def __aiter__(self) -> _OwnedStream[_T]:
         return self
 
-    async def __anext__(self) -> Event:
-        return await self._source.__anext__()
+    async def __anext__(self) -> _T:
+        if self._closed:
+            raise StopAsyncIteration
+        if self._read is not None:
+            raise RuntimeError(
+                "Only one read may be pending on a watch.",
+                code="ERR_RSTREAM_CONCURRENT_READ",
+            )
+        self._read = asyncio.ensure_future(anext(self._source))
+        try:
+            return await self._read
+        finally:
+            self._read = None
 
     async def aclose(self) -> None:
+        self._closed = True
+        read = self._read
+        if read is not None:
+            read.cancel()
+            await asyncio.gather(read, return_exceptions=True)
         aclose = getattr(self._source, "aclose", None)
         if aclose is not None:
             await aclose()
 
-    async def __aenter__(self) -> EventStream:
+    async def __aenter__(self) -> _OwnedStream[_T]:
         return self
 
     async def __aexit__(
@@ -213,6 +270,16 @@ class EventStream:
         tb: object,
     ) -> None:
         await self.aclose()
+
+
+class EventStream(_OwnedStream[Event]):
+    """Single-connection event iterator. Use async with to close it on exit."""
+
+    def __aiter__(self) -> EventStream:
+        return self
+
+    async def __aenter__(self) -> EventStream:
+        return self
 
 
 def watch_params_json(
@@ -268,6 +335,7 @@ async def list_inventory(
         raise RuntimeError(
             f"Engine API error {response.status_code}: {response.text}",
             code="ERR_RSTREAM_ENGINE_API_HTTP",
+            details={"status": response.status_code},
         )
     value = response.json()
     if not isinstance(value, list):
@@ -275,7 +343,12 @@ async def list_inventory(
             "Engine API returned an unexpected payload.",
             code="ERR_RSTREAM_ENGINE_API_PAYLOAD",
         )
-    return [item for item in value if isinstance(item, Mapping)]
+    if not all(isinstance(item, dict) for item in value):
+        raise RuntimeError(
+            "Engine inventory contains a non-object row.",
+            code="ERR_RSTREAM_ENGINE_API_PAYLOAD",
+        )
+    return value
 
 
 async def watch_events(
@@ -287,20 +360,19 @@ async def watch_events(
     transport: WatchTransport,
 ) -> AsyncGenerator[Event, None]:
     if transport == "websocket":
-        async for event in _watch_websocket(
-            engine=engine, token=token, params_json=params_json, tls=tls
-        ):
-            yield event
-        return
-    if transport != "sse":
+        connect = _watch_websocket
+    elif transport == "sse":
+        connect = _watch_sse
+    else:
         raise RuntimeError(
             f"Unsupported watch transport {transport!r}.",
             code="ERR_RSTREAM_WATCH_TRANSPORT",
         )
-    async for event in _watch_sse(
-        engine=engine, token=token, params_json=params_json, tls=tls
-    ):
-        yield event
+    async with aclosing(
+        connect(engine=engine, token=token, params_json=params_json, tls=tls)
+    ) as source:
+        async for event in source:
+            yield event
 
 
 async def _watch_sse(
@@ -309,7 +381,7 @@ async def _watch_sse(
     token: str | None,
     params_json: Mapping[str, object] | None,
     tls: TLSOptions | None,
-) -> AsyncIterator[Event]:
+) -> AsyncGenerator[Event, None]:
     httpx = _require_httpx()
     url = f"https://{engine}/api/sse"
     query: dict[str, str] = {}
@@ -319,7 +391,9 @@ async def _watch_sse(
     if token:
         headers["Authorization"] = f"Bearer {token}"
     async with (
-        httpx.AsyncClient(verify=_httpx_verify(tls), timeout=None) as client,
+        httpx.AsyncClient(
+            verify=_httpx_verify(tls), timeout=httpx.Timeout(15, read=75)
+        ) as client,
         client.stream("GET", url, params=query, headers=headers) as response,
     ):
         if response.status_code < 200 or response.status_code >= 300:
@@ -327,21 +401,58 @@ async def _watch_sse(
             raise RuntimeError(
                 f"Engine SSE error {response.status_code}: {body}",
                 code="ERR_RSTREAM_ENGINE_API_HTTP",
+                details={"status": response.status_code},
             )
-        data_lines: list[str] = []
-        async for line in response.aiter_lines():
-            if line == "":
-                if data_lines:
-                    payload = "\n".join(data_lines)
-                    data_lines = []
-                    event = _decode_event(payload)
-                    if event is not None:
-                        yield event
-                continue
-            if line.startswith(":"):
-                continue
-            if line.startswith("data:"):
-                data_lines.append(line[5:].lstrip())
+        if (
+            response.headers.get("content-type", "").split(";", 1)[0].strip().lower()
+            != "text/event-stream"
+        ):
+            raise RuntimeError(
+                "Expected an Engine event stream.", code="ERR_RSTREAM_EVENT_JSON"
+            )
+        async for payload in _sse_payloads(response.aiter_bytes()):
+            event = _decode_event(payload)
+            if event is not None:
+                yield event
+
+
+_MAX_EVENT_BYTES = 16 * 1024 * 1024
+
+
+async def _sse_payloads(chunks: AsyncIterator[bytes]) -> AsyncIterator[str]:
+    line = bytearray()
+    data = bytearray()
+    first = True
+    previous_cr = False
+    async for chunk in chunks:
+        if not chunk:
+            continue
+        if previous_cr and chunk.startswith(b"\n"):
+            chunk = chunk[1:]
+        if not chunk:
+            previous_cr = False
+            continue
+        previous_cr = chunk.endswith(b"\r")
+        parts = chunk.replace(b"\r\n", b"\n").replace(b"\r", b"\n").split(b"\n")
+        for index, part in enumerate(parts):
+            if len(line) + len(part) + len(data) > _MAX_EVENT_BYTES:
+                raise RuntimeError(
+                    "Engine event exceeds its size limit.",
+                    code="ERR_RSTREAM_EVENT_JSON",
+                )
+            line.extend(part)
+            if index == len(parts) - 1:
+                break
+            if first:
+                line = line.removeprefix(b"\xef\xbb\xbf")
+                first = False
+            if not line and data:
+                yield data.decode("utf-8")
+                data.clear()
+            elif line == b"data" or line.startswith(b"data:"):
+                data.extend(line[5:].removeprefix(b" "))
+                data.extend(b"\n")
+            line.clear()
 
 
 async def _watch_websocket(
@@ -350,9 +461,9 @@ async def _watch_websocket(
     token: str | None,
     params_json: Mapping[str, object] | None,
     tls: TLSOptions | None,
-) -> AsyncIterator[Event]:
+) -> AsyncGenerator[Event, None]:
     try:
-        import websockets
+        from websockets.asyncio.client import connect as websocket_connect
     except ImportError as error:
         raise RuntimeError(
             "Install rstreamlabs-rstream[realtime] to watch events over WebSocket.",
@@ -374,10 +485,21 @@ async def _watch_websocket(
         ssl_context.verify_mode = ssl.CERT_NONE
     elif isinstance(verify, ssl.SSLContext):
         ssl_context = verify
+
+    # The Engine authority was selected for this identity. A redirect must not
+    # carry the bearer token or re-use its client certificate on another host.
+    class DirectConnection(websocket_connect):
+        def process_redirect(self, exc: Exception) -> Exception | str:
+            return exc
+
     if ssl_context is not None:
-        connect = websockets.connect(url, additional_headers=headers, ssl=ssl_context)
+        connect = DirectConnection(
+            url, additional_headers=headers, ssl=ssl_context, max_size=_MAX_EVENT_BYTES
+        )
     else:
-        connect = websockets.connect(url, additional_headers=headers)
+        connect = DirectConnection(
+            url, additional_headers=headers, max_size=_MAX_EVENT_BYTES
+        )
     async with connect as connection:
         async for message in connection:
             if isinstance(message, bytes):
@@ -398,8 +520,10 @@ def _decode_event(payload: str) -> Event | None:
             f"Invalid event JSON: {error}",
             code="ERR_RSTREAM_EVENT_JSON",
         ) from error
-    if not isinstance(data, Mapping):
-        return None
+    if not isinstance(data, Mapping) or not isinstance(data.get("type"), str):
+        raise RuntimeError(
+            "Engine event is missing its type.", code="ERR_RSTREAM_EVENT_JSON"
+        )
     return event_from_json(data)
 
 
