@@ -26,7 +26,7 @@ file.
 | `RSTREAM_CONTROL_PLANE_HEADERS` | Additional authorized Control plane request headers as a JSON object. |
 | `RSTREAM_TUNNEL_TRANSPORT` | `auto` or `tls` use TLS. An explicit `quic` request is rejected. |
 | `RSTREAM_QUIC_TRANSPORT` | Legacy transport selector. Prefer `RSTREAM_TUNNEL_TRANSPORT`. |
-| `SSL_CERT_FILE` | PEM trust bundle used by Python TLS. |
+| `SSL_CERT_FILE` | PEM trust bundle for Engine connections and HTTPS credential requests. |
 
 `RSTREAM_ENGINE_ADDRESS` remains a compatibility alias. Use
 `RSTREAM_ENGINE` in new integrations. Region selection needs managed

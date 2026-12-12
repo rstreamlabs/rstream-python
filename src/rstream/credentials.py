@@ -6,6 +6,7 @@ import base64
 import hashlib
 import hmac
 import json
+import os
 import re
 import ssl
 import time
@@ -449,6 +450,13 @@ async def _credential_request(
         or parsed.query
     ):
         raise _invalid("Credential requests require an HTTPS authority.")
+    # HTTPX disables environment CA lookup together with ambient proxy settings.
+    # An explicit Engine TLS context always takes precedence.
+    if verify is True and (bundle := os.getenv("SSL_CERT_FILE")):
+        try:
+            verify = ssl.create_default_context(cafile=bundle)
+        except OSError as error:
+            raise _invalid("Cannot load the SSL_CERT_FILE trust bundle.") from error
     limit = 8192 if public_key else 16384
     try:
         async with (
