@@ -26,7 +26,7 @@ file.
 | `RSTREAM_CONTROL_PLANE_HEADERS` | Additional authorized Control plane request headers as a JSON object. |
 | `RSTREAM_TUNNEL_TRANSPORT` | `auto` or `tls` use TLS. An explicit `quic` request is rejected. |
 | `RSTREAM_QUIC_TRANSPORT` | Legacy transport selector. Prefer `RSTREAM_TUNNEL_TRANSPORT`. |
-| `SSL_CERT_FILE` | PEM trust bundle used by Python TLS. |
+| `SSL_CERT_FILE` | PEM trust bundle for Engine connections and HTTPS credential requests. |
 
 `RSTREAM_ENGINE_ADDRESS` remains a compatibility alias. Use
 `RSTREAM_ENGINE` in new integrations. Region selection needs managed
@@ -137,3 +137,38 @@ discovery work.
 
 Use the [tunnel guide](002-tunnels.md) for stream lifetimes and
 creation options.
+
+## Backend credentials
+
+A trusted service can issue a short-lived Engine token for one project. The
+grant below lets the recipient list tunnel IDs and names. Use the project ID
+for the grant and keep the signing key on the server.
+
+```python
+from rstream import EngineTokenGrant, EngineTokenIssuer
+
+issuer = await EngineTokenIssuer.from_env()
+grant = EngineTokenGrant(project_id, list_tunnels=True, tunnel_fields=("id", "name"))
+token = await issuer.create_token(grant, ttl_seconds=60)
+```
+
+With `RSTREAM_CLIENT_ID` and `RSTREAM_CLIENT_SECRET`, the issuer signs locally
+using the `credentials` extra. Otherwise it uses a managed context or a bearer
+configured with `RSTREAM_AUTHENTICATION_TOKEN` and `RSTREAM_API_URL`.
+Delegation requires `account.tokens.create`. To choose the authority explicitly,
+use `ApplicationCredentials.sign_token` or `await api.create_token(grant)` on
+`RstreamAPIClient`.
+
+`await client.create_turn_credentials()` returns the ICE URLs and short-lived
+relay credentials. With relay settings, the client can derive credentials locally
+from an expiring personal access token (PAT) that indicates
+`turn.relay.allocate`. Older tokens may lack this information and require
+an issuer. A service can also pass an application identity with
+`application=`. Managed projects can request issuance from the Control plane.
+When supplying a bearer directly, set the API URL to allow managed issuance.
+Otherwise the client uses the configured Engine. Certificate-only devices
+always use their Engine.
+
+Use `mode="local"` to require offline derivation. An application also needs
+the relay and its public key. The `"engine"` and `"control_plane"` modes
+contact only the selected authority.

@@ -3,9 +3,16 @@
 from importlib import import_module
 from types import ModuleType
 
+from rstream.api import RstreamAPIClient, TokenCredentials
 from rstream.client import Client
 from rstream.config import ClientOptions, ResolvedClientOptions, TLSOptions
 from rstream.control import ControlChannel
+from rstream.credentials import (
+    ApplicationCredentials,
+    EngineTokenGrant,
+    TurnCredentials,
+    TurnRelay,
+)
 from rstream.engine_api import (
     ClientFilters,
     ClientInventory,
@@ -32,6 +39,7 @@ from rstream.inventory import (
     TunnelChanged,
     inventory_event,
 )
+from rstream.issuer import EngineTokenIssuer
 from rstream.stable_domains import engine_hostname, generate_stable_domain
 from rstream.stream import RstreamStream
 from rstream.tunnel import BytestreamTunnel, format_forwarding_address
@@ -65,6 +73,7 @@ def __getattr__(name: str) -> ModuleType:
 
 __all__ = [
     "HTTPCORS",
+    "ApplicationCredentials",
     "BytestreamTunnel",
     "Client",
     "ClientChanged",
@@ -75,6 +84,8 @@ __all__ = [
     "ControlChannel",
     "CreateTunnelOptions",
     "EngineError",
+    "EngineTokenGrant",
+    "EngineTokenIssuer",
     "Event",
     "EventStream",
     "InventoryInitial",
@@ -82,17 +93,21 @@ __all__ = [
     "InventoryStream",
     "ProtocolError",
     "ResolvedClientOptions",
+    "RstreamAPIClient",
     "RstreamError",
     "RstreamRuntimeError",
     "RstreamStream",
     "RuntimeError",
     "ServerDetails",
     "TLSOptions",
+    "TokenCredentials",
     "TunnelAuth",
     "TunnelChanged",
     "TunnelFilters",
     "TunnelInventory",
     "TunnelProperties",
+    "TurnCredentials",
+    "TurnRelay",
     "UnsupportedFeatureError",
     "WatchTransport",
     "WebhookEvent",

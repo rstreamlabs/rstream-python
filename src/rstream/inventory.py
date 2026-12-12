@@ -137,9 +137,16 @@ def _retryable(error: Exception) -> bool:
         ):
             return True
     try:
-        from websockets.exceptions import ConnectionClosed, InvalidStatus
+        from websockets.exceptions import (
+            ConnectionClosed,
+            InvalidMessage,
+            InvalidStatus,
+        )
     except ImportError:
         return False
+    if isinstance(error, InvalidMessage):
+        # websockets wraps EOF before the upgrade response in InvalidMessage.
+        return isinstance(error.__cause__, EOFError)
     if isinstance(error, InvalidStatus):
         return error.response.status_code in (408, 429, 500, 502, 503, 504)
     return isinstance(error, ConnectionClosed) and (

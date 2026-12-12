@@ -30,6 +30,7 @@ dependencies = [
 ]
 
 [project.optional-dependencies]
+credentials = ["cryptography>=41", "httpx>=0.28.1,<1"]
 api = ["httpx>=0.28.1,<1"]
 asgi = ["h11>=0.16,<1"]
 realtime = ["httpx>=0.28.1,<1", "websockets>=16.1.1,<18"]
