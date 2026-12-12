@@ -351,6 +351,42 @@ async def test_explicit_turn_modes_do_not_fall_back(
     request.assert_not_awaited()
 
 
+@pytest.mark.parametrize("from_env", [False, True])
+async def test_turn_bearer_override_does_not_inherit_the_saved_authority(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, from_env: bool
+) -> None:
+    for name in (
+        "RSTREAM_API_URL",
+        "RSTREAM_ENGINE",
+        "RSTREAM_CONTEXT",
+        "RSTREAM_AUTHENTICATION_TOKEN",
+    ):
+        monkeypatch.delenv(name, raising=False)
+    path = tmp_path / "device.yaml"
+    path.write_text("""defaults:
+  context:
+    name: saved
+contexts:
+  - name: saved
+    projectEndpoint: device
+    apiUrl: https://saved.example.test
+""")
+    monkeypatch.setenv("RSTREAM_CONFIG", str(path))
+    if from_env:
+        monkeypatch.setenv("RSTREAM_AUTHENTICATION_TOKEN", "device")
+    request = AsyncMock(return_value=ISSUED)
+    monkeypatch.setattr("rstream.client._credential_request", request)
+    async with Client(token=None if from_env else "device") as client:
+        with pytest.raises(ConfigurationError, match="Engine address"):
+            await client.create_turn_credentials()
+        request.assert_not_awaited()
+        await client.create_turn_credentials(mode="control_plane")
+    assert request.await_args is not None
+    assert request.await_args.args[0] == (
+        "https://saved.example.test/api/projects/tunnels/resolve/device/turn-server/credentials"
+    )
+
+
 async def test_device_context_does_not_authorize_delegation(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:

@@ -163,7 +163,9 @@ use `ApplicationCredentials.sign_token` or `await api.create_token(grant)` on
 relay credentials. The client prefers local derivation with an eligible PAT
 and relay data. A service can also pass an application identity with
 `application=`. Managed projects can request issuance from the Control plane.
-Certificate-only devices use their Engine directly.
+When supplying a bearer directly, set the API URL to allow managed issuance.
+Otherwise the client uses the configured Engine. Certificate-only devices
+always use their Engine.
 
 Use `mode="local"` to require offline derivation. An application also needs
 the relay and its public key. The `"engine"` and `"control_plane"` modes

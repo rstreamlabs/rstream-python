@@ -530,7 +530,6 @@ class Client:
         managed = (
             mode == "control_plane"
             or resolved.managed_identity
-            or not resolved.engine
             or application is not None
         )
         if managed and mode != "engine" and not cert and endpoint:
@@ -550,6 +549,10 @@ class Client:
         if not engine and project and project.endpoint == endpoint:
             engine = engine_from_project(project, resolved.region)
         if engine is None:
+            if mode == "auto" and not cert and endpoint and not managed:
+                raise _invalid(
+                    "Set an Engine address or an API URL for a managed bearer."
+                )
             raise _invalid("Configure an Engine address for this identity.")
         if resolved.tls and resolved.tls.insecure_skip_verify:
             raise _invalid("Credential issuance requires verified Engine TLS.")
