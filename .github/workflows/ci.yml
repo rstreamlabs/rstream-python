@@ -37,6 +37,14 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+      - name: Check the GitHub repository landing page
+        shell: bash
+        run: |
+          test -s README.md
+          if find .github -maxdepth 1 -type f \( -iname readme -o -iname 'readme.*' \) | grep -q .; then
+            echo "GitHub displays a README under .github ahead of the SDK guide. Give the maintainer guide a specific name instead."
+            exit 1
+          fi
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: "3.13"

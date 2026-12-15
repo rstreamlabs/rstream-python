@@ -63,7 +63,7 @@ Use the smallest test that exercises the behavior:
 - framework example tests when changing sample integrations;
 - opt-in e2e tests for real engines and managed environments.
 
-See [Testing](docs/004-testing.md) for commands, the [test coverage](tests/README.md) for suite scope and [repository automation](.github/README.md) for releases.
+See [Testing](docs/004-testing.md) for commands, the [test coverage](tests/README.md) for suite scope and [repository automation](.github/ci-and-releases.md) for releases.
 
 ## Generated code
 
