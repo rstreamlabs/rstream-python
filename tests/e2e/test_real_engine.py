@@ -4,11 +4,14 @@ import asyncio
 import os
 import ssl
 import uuid
+from pathlib import Path
 from socket import socket as Socket
 from typing import cast
+from urllib.error import URLError
 from urllib.request import urlopen
 
 import pytest
+import trustme
 
 import rstream
 import rstream.asgi as rstream_asgi
@@ -157,7 +160,7 @@ async def test_real_engine_published_http_tunnel() -> None:
             )
             try:
                 body = await asyncio.to_thread(
-                    fetch_insecure,
+                    fetch_published,
                     tunnel.forwarding_address,
                 )
                 assert body == b"rstream-python-e2e"
@@ -296,7 +299,7 @@ async def test_real_engine_published_asgi_tunnel() -> None:
         serving = asyncio.create_task(rstream_asgi.serve(app, tunnel))
         try:
             body = await asyncio.to_thread(
-                fetch_insecure,
+                fetch_published,
                 tunnel.forwarding_address + "/health",
             )
             assert body == b"rstream-python-asgi-e2e"
@@ -395,8 +398,36 @@ async def handle_tcp_echo(
         await writer.wait_closed()
 
 
-def fetch_insecure(url: str) -> bytes:
-    context = ssl._create_unverified_context()
+async def test_published_https_verifies_certificate_and_hostname(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    ca = trustme.CA()
+    ca_file = tmp_path / "ca.pem"
+    ca.cert_pem.write_to_path(ca_file)
+    tls = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+    ca.issue_cert("localhost").configure_cert(tls)
+    monkeypatch.setenv("no_proxy", "localhost,127.0.0.1")
+    monkeypatch.delenv("RSTREAM_PYTHON_E2E_CA_FILE", raising=False)
+    async with await asyncio.start_server(
+        handle_http_hostname, "127.0.0.1", 0, ssl=tls
+    ) as server:
+        host, port = server_address(server)
+        url = f"https://localhost:{port}/"
+        with pytest.raises(URLError) as untrusted:
+            await asyncio.to_thread(fetch_published, url)
+        assert isinstance(untrusted.value.reason, ssl.SSLCertVerificationError)
+
+        monkeypatch.setenv("RSTREAM_PYTHON_E2E_CA_FILE", str(ca_file))
+        with pytest.raises(URLError) as mismatch:
+            await asyncio.to_thread(fetch_published, f"https://{host}:{port}/")
+        assert isinstance(mismatch.value.reason, ssl.SSLCertVerificationError)
+        assert await asyncio.to_thread(fetch_published, url) == b"rstream-python-e2e"
+
+
+def fetch_published(url: str) -> bytes:
+    context = ssl.create_default_context()
+    if ca_file := os.environ.get("RSTREAM_PYTHON_E2E_CA_FILE"):
+        context.load_verify_locations(cafile=ca_file)
     with urlopen(url, context=context, timeout=10) as response:
         return cast(bytes, response.read())
 

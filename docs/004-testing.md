@@ -56,6 +56,13 @@ RSTREAM_PYTHON_E2E_PUBLISHED=1 \
 pytest tests/e2e
 ```
 
+The published HTTPS checks verify the certificate chain and hostname of the
+forwarding address. For a local engine, make sure the published hostname resolves
+to the test server and appears in its certificate. Set
+`RSTREAM_PYTHON_E2E_CA_FILE` to trust your test CA alongside the system roots
+for these requests. The engine connection and the published address can have
+different hostnames.
+
 Published TCP checks have a separate opt-in because the project and engine must
 allow published TCP tunnels and the allocated port must be reachable:
 
@@ -81,8 +88,9 @@ pytest tests/e2e
 
 Set `RSTREAM_PYTHON_E2E_SERVER_NAME` only when the certificate name intentionally
 differs from the engine host. `RSTREAM_PYTHON_E2E_TLS_INSECURE=1` disables
-certificate verification and is reserved for isolated throwaway fixtures
-without a trusted certificate.
+verification on the engine connection only. Reserve it for isolated throwaway
+fixtures without a trusted certificate. Published HTTPS requests always verify
+the certificate and hostname.
 
 The `zero_rtt` option tested here controls the rstream stream handshake; it does
 not enable TLS 1.3 early data.
