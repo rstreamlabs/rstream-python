@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.9.1](https://github.com/rstreamlabs/rstream-python/compare/v0.9.0...v0.9.1) (2026-12-17)
+
+
+### Documentation
+
+* show the SDK introduction on the GitHub repository page ([eea8106](https://github.com/rstreamlabs/rstream-python/commit/eea81065062494889919318edd95df85398bd7a5))
+
 ## [0.9.0](https://github.com/rstreamlabs/rstream-python/compare/v0.8.2...v0.9.0) (2026-12-12)
 
 
