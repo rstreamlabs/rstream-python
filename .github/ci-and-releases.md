@@ -33,6 +33,12 @@ Keep `release-please-config.json` and `.release-please-manifest.json` versioned.
 Release-please coordinates the Python package version, runtime version file,
 changelog, tag and draft GitHub release.
 
+To delegate manual promotion, set the optional repository variable
+`RELEASE_DISPATCH_ACTOR` to the verified GitHub App login. Dispatch
+`publish.yml` from `main` with the reviewed tag and use the same login
+for a rerun. Leave `CI_ALLOWED_ACTOR` unchanged. The `pypi` environment
+still requires its own approval.
+
 ## Candidate and stable promotion
 
 | Workflow                | Input and result                                                                                                                                                                                                             |
