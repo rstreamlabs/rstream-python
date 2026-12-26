@@ -175,17 +175,59 @@ class ControlChannel:
                 code="ERR_RSTREAM_CONTROL_CLOSED",
             )
         properties = _normalize_bytestream_options(tunnel_options)
+        auth = tunnel_options.auth
+        guest = auth.guest if auth is not None else None
+        if guest is not None:
+            if (
+                properties.protocol != "http"
+                or properties.publish is False
+                or properties.mtls_auth
+                or properties.rstream_auth
+                or properties.tls_mode == "passthrough"
+                or (
+                    auth is not None
+                    and (
+                        auth.rstream
+                        or (
+                            auth.token is not None
+                            and tunnel_options.token_auth is not None
+                            and auth.token != tunnel_options.token_auth
+                        )
+                    )
+                )
+            ):
+                raise RuntimeError(
+                    "Use compatible guest options on a published HTTP tunnel.",
+                    code="ERR_RSTREAM_INVALID_TUNNEL",
+                )
+            method = guest.method()
+            if (
+                self._server_details is None
+                or method not in self._server_details.guest_methods
+            ):
+                raise UnsupportedFeatureError(
+                    "The Engine does not advertise this guest method.",
+                    code="ERR_RSTREAM_UNSUPPORTED_TUNNEL",
+                )
         request_id = str(uuid.uuid4())
         future: asyncio.Future[BytestreamTunnel] = (
             asyncio.get_running_loop().create_future()
         )
         self._pending_tunnels[request_id] = future
         try:
-            await self._write(message_with_open_tunnel_req(request_id, properties))
-            return await self._await_pending(
+            await self._write(
+                message_with_open_tunnel_req(request_id, properties, guest)
+            )
+            tunnel = await self._await_pending(
                 future,
                 "Timed out waiting for the engine tunnel creation response.",
             )
+            if guest is not None and tunnel.properties.guest_auth != method:
+                await tunnel.close()
+                raise ProtocolError(
+                    "Guest access was not confirmed.", code="ERR_RSTREAM_PROTOCOL"
+                )
+            return tunnel
         except BaseException:
             self._pending_tunnels.pop(request_id, None)
             raise

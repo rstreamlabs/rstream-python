@@ -7,6 +7,8 @@ from dataclasses import dataclass, field
 from datetime import datetime
 from typing import Literal
 
+from rstream.guest import GuestAccess
+
 TunnelType = Literal["bytestream", "datagram"]
 TunnelProtocol = Literal["tls", "tcp", "dtls", "quic", "http"]
 HTTPVersion = Literal["http/1.1", "h2", "h2c", "h3"]
@@ -20,6 +22,7 @@ class TunnelAuth:
     token: bool | None = None
     rstream: bool | None = None
     challenge: bool | None = None
+    guest: GuestAccess | None = field(default=None, repr=False)
 
 
 @dataclass(frozen=True)
@@ -64,6 +67,7 @@ class TunnelProperties:
     datagram_guaranteed_delivery: bool | None = None
     allow_cross_region_routing: bool | None = None
     http_cors: HTTPCORS | None = None
+    guest_auth: str | None = None
 
 
 @dataclass(frozen=True)
@@ -105,3 +109,4 @@ class ServerDetails:
     provider: str | None = None
     region: str | None = None
     update: str | None = None
+    guest_methods: tuple[str, ...] = ()

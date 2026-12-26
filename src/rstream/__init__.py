@@ -31,6 +31,7 @@ from rstream.errors import (
     RuntimeError,
     UnsupportedFeatureError,
 )
+from rstream.guest import GuestAccess, GuestGrant
 from rstream.inventory import (
     ClientChanged,
     InventoryInitial,
@@ -88,6 +89,8 @@ __all__ = [
     "EngineTokenIssuer",
     "Event",
     "EventStream",
+    "GuestAccess",
+    "GuestGrant",
     "InventoryInitial",
     "InventorySnapshot",
     "InventoryStream",
