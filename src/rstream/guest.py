@@ -46,6 +46,22 @@ def _domain(value: str) -> bool:
     )
 
 
+def _valid_email(address: str) -> bool:
+    local, _, domain = address.partition("@")
+    if not _domain(domain) or not all(local.split(".")):
+        return False
+    try:
+        if len(local.encode()) > 64 or len(address.encode()) > 254:
+            return False
+    except UnicodeEncodeError:
+        return False
+    return all(
+        not c.isspace()
+        and (not c.isascii() or c.isalnum() or c in ".!#$%&'*+-/=?^_~`{|}")
+        for c in local
+    )
+
+
 @dataclass(frozen=True)
 class _Audience:
     emails: tuple[str, ...] = field(default=(), repr=False)
@@ -82,16 +98,8 @@ class _Audience:
         ]
         if len(methods) != 1 or len(self.emails) + len(self.email_domains) > 128:
             raise _invalid()
-        for address in self.emails:
-            local, _, domain = address.partition("@")
-            if (
-                not local
-                or len(local) > 64
-                or len(address) > 254
-                or any(c.isspace() for c in local)
-                or not _domain(domain)
-            ):
-                raise _invalid()
+        if any(not _valid_email(address) for address in self.emails):
+            raise _invalid()
         if any(not _domain(domain) for domain in self.email_domains) or (
             self.google_workspace and not _domain(self.google_workspace)
         ):

@@ -67,3 +67,37 @@ def test_guest_modes_and_grants() -> None:
         rstream.EngineTokenGrant(
             "project", list_tunnels=True, guests=rstream.GuestGrant(password=True)
         )
+
+
+@pytest.mark.parametrize(
+    "address",
+    [
+        "a..b@example.org",
+        ".alice@example.org",
+        "alice.@example.org",
+        "a,b@example.org",
+        "foo:bar@example.org",
+        "a(b)@example.org",
+        "é" * 33 + "@example.org",
+        "é" * 32 + "@" + ".".join(("a" * 63, "a" * 63, "b" * 62)),
+    ],
+)
+def test_invalid_recipient_fails_before_publication_or_delegation(address: str) -> None:
+    with pytest.raises(rstream.ConfigurationError) as error:
+        rstream.GuestAccess(emails=(address,)).method()
+    assert address not in str(error.value)
+    with pytest.raises(rstream.ConfigurationError):
+        rstream.GuestGrant(emails=(address,))._scope()
+
+
+def test_preserve_exact_recipients_at_utf8_byte_limits() -> None:
+    domain = ".".join(("a" * 63, "a" * 63, "b" * 61))
+    addresses = (
+        "é" * 32 + "@" + domain,
+        "review.team+demo@example.org",
+        "o'neil@example.org",
+    )
+    assert tuple(rstream.GuestAccess(emails=addresses)._wire().emails) == addresses
+    assert rstream.GuestGrant(emails=addresses)._scope()["guests"] == {
+        "emails": list(addresses)
+    }
