@@ -17,6 +17,24 @@ def _invalid() -> ConfigurationError:
     )
 
 
+def _deadline(value: str) -> datetime:
+    match = re.fullmatch(
+        r"([0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2})"
+        r"(?:\.([0-9]+))?(Z|[+-](?:[01][0-9]|2[0-3]):[0-5][0-9])",
+        value,
+    )
+    if not match:
+        raise _invalid()
+    timestamp, fraction, zone = match.groups("")
+    # Python 3.10 needs three or six fractional digits for comparisons.
+    micros = fraction[:6].ljust(6, "0")
+    offset = "+00:00" if zone == "Z" else zone
+    try:
+        return datetime.fromisoformat(f"{timestamp}.{micros}{offset}")
+    except ValueError as exc:
+        raise _invalid() from exc
+
+
 def _domain(value: str) -> bool:
     return (
         len(value) <= 253
@@ -90,17 +108,10 @@ class _Audience:
             self.microsoft_tenant.lower(),
         ):
             raise _invalid()
-        if self.until is not None:
-            try:
-                deadline = datetime.fromisoformat(self.until.replace("Z", "+00:00"))
-            except ValueError as exc:
-                raise _invalid() from exc
-            if (
-                deadline.tzinfo is None
-                or "T" not in self.until
-                or deadline <= datetime.now(timezone.utc)
-            ):
-                raise _invalid()
+        if self.until is not None and _deadline(self.until) <= datetime.now(
+            timezone.utc
+        ):
+            raise _invalid()
         return methods[0]
 
 

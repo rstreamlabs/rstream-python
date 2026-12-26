@@ -30,7 +30,7 @@ finally:
     await tunnel.close()
 ```
 
-The visitor requests a code on the guest page. The application receives only admitted requests. A WSGI server or local forwarder uses the same tunnel. Combine `emails` with `email_domains` for exact domains. Alternatively select `google_workspace`, `github_org`, `microsoft_tenant` or a generated `password` obtained from a secret manager. Set `until` to a future RFC3339 timestamp to cap guest sessions.
+The visitor requests a code on the guest page. The application receives only admitted requests. A WSGI server or local forwarder uses the same tunnel. Combine `emails` with `email_domains` for exact domains. Alternatively select `google_workspace`, `github_org`, `microsoft_tenant` or a generated `password` obtained from a secret manager. Set `until` to a future RFC 3339 timestamp with seconds and a time zone, such as `2030-10-12T18:00:00Z`, to cap guest sessions.
 
 Adding `token=True` to `TunnelAuth` enables an independent machine credential. An invalid token never falls back to a cookie. Account auth, mTLS and private tunnels are incompatible. The SDK raises an error if the requested method is unavailable or unconfirmed. Keep that failure visible. Do not retry with a public tunnel.
 
