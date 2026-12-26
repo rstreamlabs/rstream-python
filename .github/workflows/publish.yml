@@ -20,7 +20,13 @@ concurrency:
 jobs:
   publish:
     name: Publish approved Python distributions
-    if: ${{ github.actor == vars.CI_ALLOWED_ACTOR }}
+    if: >-
+      github.triggering_actor == github.actor &&
+      (github.actor == vars.CI_ALLOWED_ACTOR ||
+       (github.event_name == 'workflow_dispatch' &&
+        github.ref == 'refs/heads/main' &&
+        vars.RELEASE_DISPATCH_ACTOR != '' &&
+        github.actor == vars.RELEASE_DISPATCH_ACTOR))
     environment: pypi
     runs-on: ubuntu-latest
     steps:
