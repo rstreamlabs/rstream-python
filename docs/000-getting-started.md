@@ -61,6 +61,10 @@ export SSL_CERT_FILE=/path/to/ca-bundle.pem
 In PowerShell, set `$env:SSL_CERT_FILE = 'C:\path\to\ca-bundle.pem'`.
 Unattended services can use a provisioned identity.
 
+For self-hosted deployments, [upgrade the Engine](https://rstream.io/docs/tunnels/self-hosted/operations#upgrades)
+before updating the SDK. If `EngineError.engine_code` is `2030` on connection,
+use the last working SDK until a compatible Engine is running.
+
 Save the application as `main.py`.
 
 ```python

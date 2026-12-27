@@ -41,6 +41,7 @@ class TunnelFilters:
     publish: bool | None = None
     http_version: str | None = None
     labels: Mapping[str, str | None] = field(default_factory=dict)
+    guest_auth: str | None = None
 
     def to_json(self) -> dict[str, object]:
         out: dict[str, object] = {}
@@ -55,6 +56,7 @@ class TunnelFilters:
             "hostname",
             "publish",
             "http_version",
+            "guest_auth",
         ):
             value = getattr(self, key)
             if value is not None:
@@ -212,6 +214,7 @@ def tunnel_properties_from_json(data: Mapping[str, object]) -> TunnelProperties:
         mtls_auth=_optional_bool(data, "mtls_auth"),
         http_version=_optional_str(data, "http_version"),  # type: ignore[arg-type]
         http_use_tls=_optional_bool(data, "http_use_tls"),
+        guest_auth=_optional_str(data, "guest_auth"),
         token_auth=_optional_bool(data, "token_auth"),
         rstream_auth=_optional_bool(data, "rstream_auth"),
         hostname=_optional_str(data, "hostname"),

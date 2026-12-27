@@ -14,6 +14,7 @@ from google.protobuf.wrappers_pb2 import BoolValue, StringValue, UInt32Value
 
 from rstream._proto import rstream_pb2 as pb
 from rstream.errors import EngineError, ProtocolError
+from rstream.guest import GuestAccess
 from rstream.types import (
     HTTPCORS,
     HTTPVersion,
@@ -219,6 +220,9 @@ def tunnel_properties_from_pb(properties: pb.TunnelProperties) -> TunnelProperti
         http_use_tls=wrapper_bool(
             optional_field(properties, "http_use_tls", BoolValue)
         ),
+        guest_auth=wrapper_string(
+            optional_field(properties, "guest_auth", StringValue)
+        ),
         token_auth=wrapper_bool(optional_field(properties, "token_auth", BoolValue)),
         rstream_auth=wrapper_bool(
             optional_field(properties, "rstream_auth", BoolValue)
@@ -244,6 +248,7 @@ def server_details_from_pb(details: pb.ServerDetails | None) -> ServerDetails | 
     if details is None:
         return None
     return ServerDetails(
+        guest_methods=tuple(details.guest_methods),
         agent=wrapper_string(optional_field(details, "agent", StringValue)),
         channel=wrapper_string(optional_field(details, "channel", StringValue)),
         version=wrapper_string(optional_field(details, "version", StringValue)),
@@ -291,8 +296,11 @@ def message_with_close_control_channel_req() -> pb.Message:
 def message_with_open_tunnel_req(
     request_id: str,
     properties: TunnelProperties,
+    guest: GuestAccess | None = None,
 ) -> pb.Message:
     message = pb.Message()
+    if guest is not None:
+        message.open_tunnel_req.guest.CopyFrom(guest._wire())
     message.open_tunnel_req.request_id = request_id
     message.open_tunnel_req.tunnel_properties.CopyFrom(
         tunnel_properties_to_pb(properties)

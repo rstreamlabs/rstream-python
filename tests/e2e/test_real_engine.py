@@ -477,3 +477,24 @@ def server_address(server: asyncio.AbstractServer) -> tuple[str, int]:
     sockets = cast(list[Socket], sockets_object)
     host, port = sockets[0].getsockname()[:2]
     return str(host), int(port)
+
+
+@pytest.mark.asyncio
+async def test_real_engine_guest_publication() -> None:
+    if not real_engine_enabled() or os.environ.get("RSTREAM_PYTHON_E2E_GUEST") != "1":
+        pytest.skip("Set RSTREAM_PYTHON_E2E_GUEST=1 on a guest-enabled test project.")
+    async with (
+        real_engine_client(zero_rtt=False) as client,
+        await client.connect() as control,
+    ):
+        tunnel = await control.create_tunnel(
+            protocol="http",
+            publish=True,
+            auth=rstream.TunnelAuth(
+                guest=rstream.GuestAccess(emails=("preview@example.org",))
+            ),
+        )
+        try:
+            assert tunnel.properties.guest_auth == "email"
+        finally:
+            await tunnel.close()

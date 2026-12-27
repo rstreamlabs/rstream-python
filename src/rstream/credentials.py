@@ -16,6 +16,7 @@ from typing import TYPE_CHECKING, Any
 from urllib.parse import urlsplit
 
 from rstream.errors import ConfigurationError, ProtocolError, RstreamRuntimeError
+from rstream.guest import GuestGrant
 
 if TYPE_CHECKING:
     from cryptography.hazmat.primitives.asymmetric.ec import EllipticCurvePrivateKey
@@ -114,6 +115,7 @@ _TUNNEL_FIELDS = frozenset(
         "token_auth",
         "rstream_auth",
         "challenge_mode",
+        "guest_auth",
     ]
 )
 
@@ -129,9 +131,14 @@ class EngineTokenGrant:
     connect_streams: bool = False
     client_fields: tuple[str, ...] = ()
     tunnel_fields: tuple[str, ...] = ()
+    guests: GuestGrant | None = field(default=None, repr=False)
 
     def __post_init__(self) -> None:
         _reference(self.project_id)
+        if self.guests is not None:
+            if not self.create_tunnels or not isinstance(self.guests, GuestGrant):
+                raise _invalid("Guest bounds require creation rights.")
+            self.guests._scope()
         flags = (
             self.list_clients,
             self.list_tunnels,
@@ -166,7 +173,7 @@ class EngineTokenGrant:
             "list": selection(self.list_tunnels, self.tunnel_fields)
         }
         if self.create_tunnels:
-            tunnels["create"] = True
+            tunnels["create"] = self.guests._scope() if self.guests else True
         if self.connect_streams:
             tunnels["connect"] = True
         return {

@@ -36,6 +36,43 @@ async def start_uppercase_server() -> tuple[asyncio.AbstractServer, str, int]:
 
 
 @pytest.mark.asyncio
+async def test_guest_lifecycle(tmp_path: Path) -> None:
+    auth = rstream.TunnelAuth(guest=rstream.GuestAccess(emails=("alex@example.org",)))
+    async with (
+        await FakeEngine.start(tmp_path) as engine,
+        client_for(engine) as client,
+        await client.connect() as control,
+    ):
+        with pytest.raises(rstream.UnsupportedFeatureError):
+            await control.create_tunnel(protocol="http", auth=auth)
+        assert engine.open_tunnel_requests == 0
+    async with await FakeEngine.start(tmp_path) as engine:
+        engine.guest_methods = ("email", "github_org")
+        async with client_for(engine) as client, await client.connect() as control:
+            with pytest.raises(rstream.RstreamRuntimeError):
+                await control.create_tunnel(
+                    protocol="http", auth=auth, rstream_auth=True
+                )
+            with pytest.raises(rstream.RstreamRuntimeError):
+                await control.create_tunnel(protocol="http", auth=auth, publish=False)
+            assert engine.open_tunnel_requests == 0
+            tunnel = await control.create_tunnel(
+                protocol="http", auth=auth, token_auth=True
+            )
+            assert tunnel.properties.guest_auth == "email"
+            assert "alex@" not in repr(tunnel.properties)
+            await tunnel.close()
+            with pytest.raises(rstream.ProtocolError):
+                await control.create_tunnel(
+                    protocol="http",
+                    auth=rstream.TunnelAuth(
+                        guest=rstream.GuestAccess(github_org="atelier")
+                    ),
+                )
+        assert engine.close_tunnel_requests == 2
+
+
+@pytest.mark.asyncio
 async def test_connect_create_and_close_tunnel(tmp_path: Path) -> None:
     async with await FakeEngine.start(tmp_path) as engine:
         client = client_for(engine)
@@ -837,6 +874,7 @@ class FakeEngine:
         self.next_stream_hang = False
         self.next_proxy_hang = False
         self.close_tunnel_requests = 0
+        self.guest_methods: tuple[str, ...] = ()
         self.open_tunnel_requests = 0
         self.stream_requests: list[tuple[str, bool]] = []
         self.proxy_requests: list[tuple[str, bool]] = []
@@ -1009,6 +1047,9 @@ class FakeEngine:
         self._control_writer = writer
         response = pb.Message()
         response.open_control_channel_rsp.ok.client_id = "cli_test"
+        response.open_control_channel_rsp.ok.server_details.guest_methods.extend(
+            self.guest_methods
+        )
         response.open_control_channel_rsp.ok.server_details.agent.CopyFrom(
             StringValue(value="fake-engine")
         )
@@ -1067,6 +1108,8 @@ class FakeEngine:
         self._tunnel_sequence += 1
         response = pb.Message()
         response.open_tunnel_rsp.request_id = request.request_id
+        if request.HasField("guest") and request.guest.emails:
+            response.open_tunnel_rsp.tunnel_properties.guest_auth.value = "email"
         response.open_tunnel_rsp.tunnel_properties.id.CopyFrom(
             StringValue(value=f"tun_test_{self._tunnel_sequence}")
         )

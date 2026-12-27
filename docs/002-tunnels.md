@@ -15,6 +15,34 @@ before choosing a public entrypoint.
 
 Use [Getting started](000-getting-started.md) to install and select a context.
 
+## Restrict a published preview
+
+For an HTTPS preview, request guest authentication when opening the tunnel. A compatible Engine and a project that allows guest links are required.
+
+```python
+auth = rstream.TunnelAuth(
+    guest=rstream.GuestAccess(emails=("alex@example.org",)),
+)
+tunnel = await control.create_tunnel(protocol="http", publish=True, auth=auth)
+try:
+    await rstream.asgi.serve(app, tunnel)
+finally:
+    await tunnel.close()
+```
+
+The visitor requests a code on the guest page. The application receives only admitted requests. A WSGI server or local forwarder uses the same tunnel.
+
+Combine `emails` with `email_domains` to allow exact addresses or exact domains.
+The two lists accept up to 128 entries in total. Use plain addresses without
+display names. Each address can contain up to 254 UTF-8 bytes, including up
+to 64 bytes before `@`.
+
+Alternatively select `google_workspace`, `github_org`, `microsoft_tenant` or a generated `password` obtained from a secret manager. Set `until` to a future RFC 3339 timestamp with seconds and a time zone, such as `2030-10-12T18:00:00Z`, to cap guest sessions.
+
+Adding `token=True` to `TunnelAuth` enables an independent machine credential. An invalid token never falls back to a cookie. Account auth, mTLS and private tunnels are incompatible. The SDK raises an error if the requested method is unavailable or unconfirmed. Keep that failure visible. Do not retry with a public tunnel.
+
+Inventory exposes `guest_auth` only. To delegate creation for a restricted domain, use `EngineTokenGrant(project_id, create_tunnels=True, guests=GuestGrant(email_domains=("example.org",)))`. Claims can be read by the token holder. A password grant carries only a boolean.
+
 ## Serve ASGI directly
 
 `rstream.asgi.serve(app, tunnel)` applies framework routing and middleware
