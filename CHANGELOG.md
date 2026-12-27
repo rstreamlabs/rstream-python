@@ -2,23 +2,15 @@
 
 ## [0.10.0](https://github.com/rstreamlabs/rstream-python/compare/v0.9.0...v0.10.0) (2026-12-27)
 
+### Upgrade
 
-### Features
+* Upgrade self-hosted Engines to a version that supports protocol 1.4.8 before updating the SDK. Older Engines reject the connection with error `2030`, even for private tunnels.
 
-* **tunnels:** negotiate guest access and limit delegated publication ([4ef5989](https://github.com/rstreamlabs/rstream-python/commit/4ef59894a23e9c31433b31603c5deba841cbacfc))
-* **tunnels:** negotiate guest access and limit delegated publication ([0c7c627](https://github.com/rstreamlabs/rstream-python/commit/0c7c6273e3c497f1e239c3e9ad4fe73970c55215))
+### Guest access
 
-
-### Bug Fixes
-
-* **auth:** validate guest deadlines consistently across supported Python versions ([717ec6e](https://github.com/rstreamlabs/rstream-python/commit/717ec6ec3ea8d4dd9ebc233abbca927cf878c26f))
-* **tunnels:** validate guest addresses and UTF-8 byte limits before publication ([3062f81](https://github.com/rstreamlabs/rstream-python/commit/3062f810ab53d0a40cbfc16d3656105903900836))
-
-
-### Documentation
-
-* explain when to upgrade the self-hosted Engine before the SDK ([d7265c2](https://github.com/rstreamlabs/rstream-python/commit/d7265c2c1e91ef8c3e53799668fb593f7245eb92))
-* show the SDK introduction on the GitHub repository page ([eea8106](https://github.com/rstreamlabs/rstream-python/commit/eea81065062494889919318edd95df85398bd7a5))
+* Projects in the guest access pilot can restrict a published HTTP service by email code, organization sign-in or shared password. Pass `GuestAccess` to `TunnelAuth` when you open the tunnel. This works with ASGI, WSGI and local forwarders. [Restrict a published preview](https://github.com/rstreamlabs/rstream-python/blob/main/docs/002-tunnels.md#restrict-a-published-preview)
+* Set `until` to limit guest sessions. With `token=True`, scripts can use an independent tunnel token. An invalid token fails the request even if the visitor has a valid guest session.
+* Use `GuestGrant` to limit which audiences a token holder can invite. Inventory reports the method in `guest_auth` without revealing individual addresses or passwords.
 
 ## [0.9.0](https://github.com/rstreamlabs/rstream-python/compare/v0.8.2...v0.9.0) (2026-12-12)
 
