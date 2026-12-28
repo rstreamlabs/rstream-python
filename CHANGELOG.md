@@ -1,5 +1,17 @@
 # Changelog
 
+## [0.10.0](https://github.com/rstreamlabs/rstream-python/compare/v0.9.0...v0.10.0) (2026-12-27)
+
+### Upgrade
+
+* Upgrade self-hosted Engines to a version that supports protocol 1.4.8 before updating the SDK. Older Engines reject the connection with error `2030`, even for private tunnels.
+
+### Guest access
+
+* Projects in the guest access pilot can restrict a published HTTP service by email code, organization sign-in or shared password. Pass `GuestAccess` to `TunnelAuth` when you open the tunnel. This works with ASGI, WSGI and local forwarders. [Restrict a published preview](https://github.com/rstreamlabs/rstream-python/blob/main/docs/002-tunnels.md#restrict-a-published-preview)
+* Set `until` to limit guest sessions. With `token=True`, scripts can use an independent tunnel token. An invalid token fails the request even if the visitor has a valid guest session.
+* Use `GuestGrant` to limit which audiences a token holder can invite. Inventory reports the method in `guest_auth` without revealing individual addresses or passwords.
+
 ## [0.9.0](https://github.com/rstreamlabs/rstream-python/compare/v0.8.2...v0.9.0) (2026-12-12)
 
 
