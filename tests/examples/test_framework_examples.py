@@ -38,6 +38,42 @@ def test_fastapi_tunnel_application_shape() -> None:
     assert response.json() == {"status": "ok"}
 
 
+@pytest.mark.asyncio
+async def test_private_mcp_reads_the_selected_volume(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from types import SimpleNamespace
+    from unittest.mock import Mock
+
+    mcp = pytest.importorskip("mcp")
+    if not hasattr(mcp, "Client"):
+        pytest.skip("The private MCP example requires the Python MCP SDK v2")
+    http = pytest.importorskip("httpx2")
+    transport = pytest.importorskip("mcp.client.streamable_http")
+    module = load_example_module("private_mcp")
+    usage = Mock(return_value=SimpleNamespace(free=1024))
+    monkeypatch.setattr(module.shutil, "disk_usage", usage)
+    app = module.application(tmp_path)
+    url = f"http://{module.ADAPTER}/mcp"
+    async with (
+        app.router.lifespan_context(app),
+        http.AsyncClient(transport=http.ASGITransport(app=app)) as client,
+        mcp.Client(
+            transport.streamable_http_client(url, http_client=client)
+        ) as session,
+    ):
+        tools = (await session.list_tools()).tools
+        assert [tool.name for tool in tools] == ["recording_space"]
+        assert tools[0].annotations.read_only_hint
+        assert not tools[0].input_schema.get("properties")
+        result = await session.call_tool("recording_space", {})
+        assert not result.is_error
+        assert result.content[0].text == "1024"
+        usage.assert_called_once_with(tmp_path)
+        response = await client.get(url, headers={"Host": "other.invalid"})
+        assert response.status_code == 421
+
+
 def test_flask_tunnel_application_shape() -> None:
     module = load_example_module("flask_tunnel")
     client = module.app.test_client()
