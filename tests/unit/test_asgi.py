@@ -105,6 +105,53 @@ async def test_asgi_serve_streams_chunked_request_body() -> None:
 
 
 @pytest.mark.asyncio
+async def test_asgi_receive_waits_for_the_last_response_chunk() -> None:
+    tunnel, reader, writer = await _one_stream_tunnel()
+    finish = asyncio.Event()
+    events: list[str] = []
+
+    async def app(
+        scope: rstream_asgi.ASGIScope,
+        receive: rstream_asgi.Receive,
+        send: rstream_asgi.Send,
+    ) -> None:
+        while (await receive()).get("more_body"):
+            pass
+
+        async def watch() -> None:
+            events.append(str((await receive())["type"]))
+
+        watcher = asyncio.create_task(watch())
+        try:
+            await send({"type": "http.response.start", "status": 200})
+            await send(
+                {"type": "http.response.body", "body": b"first", "more_body": True}
+            )
+            await finish.wait()
+            events.append("finish")
+            await send({"type": "http.response.body", "body": b"last"})
+            await watcher
+            events.append(str((await receive())["type"]))
+        finally:
+            watcher.cancel()
+            await asyncio.gather(watcher, return_exceptions=True)
+
+    task = asyncio.create_task(rstream_asgi.serve(app, tunnel))
+    try:
+        writer.write(b"POST / HTTP/1.1\r\nHost: test\r\nContent-Length: 1\r\n\r\nx")
+        await writer.drain()
+        await _read_until(reader, b"first")
+        finish.set()
+        assert b"last" in await asyncio.wait_for(reader.read(), timeout=2)
+        assert events == ["finish", "http.disconnect", "http.disconnect"]
+    finally:
+        task.cancel()
+        writer.close()
+        await asyncio.gather(task, return_exceptions=True)
+        await writer.wait_closed()
+
+
+@pytest.mark.asyncio
 async def test_asgi_serve_rejects_oversized_body() -> None:
     tunnel, client_reader, client_writer = await _one_stream_tunnel()
 

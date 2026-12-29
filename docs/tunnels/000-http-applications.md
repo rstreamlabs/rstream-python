@@ -28,6 +28,12 @@ makes application resources available before admitting requests and
 releases them after tunnel work stops. Store resources used by the
 adapter on `app.state`. Arrange nested application lifespans explicitly.
 
+An ASGI application can keep sending events after it has read the complete
+request. For example, an MCP tool can report progress over Streamable HTTP
+before returning its result. Once the application reads the last request
+chunk, a further `receive()` waits for the peer to close the stream or the
+application to finish the response. It then returns `http.disconnect`.
+
 The WSGI adapter buffers the body for `wsgi.input` and invokes the synchronous
 application in a worker thread. It buffers the response too. For streaming
 responses or SSE, use the framework's serving stack with local forwarding.

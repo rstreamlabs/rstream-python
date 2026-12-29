@@ -173,17 +173,31 @@ async def _dispatch_asgi(
     response_state: _ResponseState,
 ) -> None:
     request_complete = False
+    disconnected = False
+    watcher: asyncio.Task[None] | None = None
     scope = _scope_from_request(request)
 
+    async def watch_peer() -> None:
+        # One request per tunnel stream. Only EOF ends the peer's side.
+        try:
+            while await stream.read(64 * 1024):
+                pass
+        except OSError:
+            pass
+        request_queue.put_nowait({"type": "http.disconnect"})
+
     async def receive() -> ASGIMessage:
-        nonlocal request_complete
-        if request_complete:
+        nonlocal request_complete, disconnected, watcher
+        if response_state.complete or disconnected:
             return {"type": "http.disconnect"}
+        # The HTTP parser stops reading at EndOfMessage. Watch for a close
+        # only if the application keeps receiving during the response.
+        if request_complete and watcher is None:
+            watcher = asyncio.create_task(watch_peer())
         message = await request_queue.get()
-        if message.get("type") != "http.request":
-            request_complete = True
-            return message
-        if not bool(message.get("more_body", False)):
+        if message["type"] == "http.disconnect":
+            disconnected = True
+        elif not message.get("more_body"):
             request_complete = True
         return message
 
@@ -213,6 +227,7 @@ async def _dispatch_asgi(
             if not more_body:
                 stream.write(conn.send(h11.EndOfMessage()))
                 response_state.complete = True
+                request_queue.put_nowait({"type": "http.disconnect"})
             await stream.drain()
 
     try:
@@ -230,6 +245,10 @@ async def _dispatch_asgi(
         await _send_simple_response(conn, stream, 500, b"Internal server error.")
         response_state.started = True
         response_state.complete = True
+    finally:
+        if watcher is not None:
+            watcher.cancel()
+            await asyncio.gather(watcher, return_exceptions=True)
 
 
 @dataclass

@@ -261,6 +261,56 @@ async def test_real_engine_private_wsgi_tunnel() -> None:
 
 
 @pytest.mark.asyncio
+async def test_real_engine_private_asgi_disconnect() -> None:
+    if not real_engine_enabled():
+        pytest.skip(
+            "Set RSTREAM_PYTHON_E2E=1 or RSTREAM_PYTHON_E2E_ENGINE to run "
+            "real-engine e2e tests."
+        )
+
+    closed = asyncio.Event()
+
+    async def app(
+        scope: rstream_asgi.ASGIScope,
+        receive: rstream_asgi.Receive,
+        send: rstream_asgi.Send,
+    ) -> None:
+        await receive()
+        await send(
+            {
+                "type": "http.response.start",
+                "status": 200,
+                "headers": [(b"content-type", b"text/event-stream")],
+            }
+        )
+        await send(
+            {
+                "type": "http.response.body",
+                "body": b"data: ready\n\n",
+                "more_body": True,
+            }
+        )
+        if await receive() == {"type": "http.disconnect"}:
+            closed.set()
+
+    client = real_engine_client(zero_rtt=False)
+    async with client, await client.connect() as control:
+        tunnel = await control.create_tunnel(publish=False)
+        serving = asyncio.create_task(rstream_asgi.serve(app, tunnel))
+        try:
+            async with await client.dial(tunnel.id, zero_rtt=False) as stream:
+                stream.write(b"GET /events HTTP/1.1\r\nHost: test\r\n\r\n")
+                await stream.drain()
+                await asyncio.wait_for(stream.reader.readuntil(b"data: ready\n\n"), 5)
+                assert not closed.is_set()
+            await asyncio.wait_for(closed.wait(), timeout=5)
+        finally:
+            await tunnel.close()
+            serving.cancel()
+            await asyncio.gather(serving, return_exceptions=True)
+
+
+@pytest.mark.asyncio
 async def test_real_engine_published_asgi_tunnel() -> None:
     if (
         not real_engine_enabled()
