@@ -11,6 +11,7 @@ with signed deliveries and need no Engine.
 | [api-list-inventory](api-list-inventory) | List online clients and tunnels from a blocking program. |
 | [api-watch-tunnels](api-watch-tunnels) | Maintain an online tunnel registry with asyncio. |
 | [private-dial](private-dial) | Make an HTTP request through a private byte stream. |
+| [private-mcp](private-mcp) | Serve a read-only tool over Streamable HTTP without opening a port on the device. Requires Python 3.11 or later and the MCP SDK. |
 | [fastapi-tunnel](fastapi-tunnel) | Publish a FastAPI app through the direct ASGI helper. |
 | [flask-tunnel](flask-tunnel) | Publish a Flask app through the direct WSGI helper. |
 | [django-tunnel](django-tunnel) | Publish a Django app through the direct WSGI helper. |
