@@ -10,6 +10,7 @@ import trustme
 from google.protobuf.wrappers_pb2 import StringValue
 
 import rstream
+import rstream.asgi as rstream_asgi
 from rstream._proto import rstream_pb2 as pb
 from rstream.protocol import read_message, write_message
 
@@ -441,6 +442,43 @@ async def test_proxy_connection_delivery_round_trip(tmp_path: Path) -> None:
                 engine_stream.wait_closed(),
                 return_exceptions=True,
             )
+
+
+@pytest.mark.asyncio
+async def test_asgi_detects_peer_close_during_response(tmp_path: Path) -> None:
+    closed = asyncio.Event()
+
+    async def app(
+        scope: rstream_asgi.ASGIScope,
+        receive: rstream_asgi.Receive,
+        send: rstream_asgi.Send,
+    ) -> None:
+        await receive()
+        await send({"type": "http.response.start", "status": 200})
+        if await receive() == {"type": "http.disconnect"}:
+            closed.set()
+
+    async with (
+        await FakeEngine.start(tmp_path) as engine,
+        client_for(engine) as client,
+        await client.connect() as control,
+    ):
+        tunnel = await control.create_tunnel()
+        serving = asyncio.create_task(rstream_asgi.serve(app, tunnel))
+        try:
+            reply = await engine.request_proxy_connection(tunnel.id, "asgi-disconnect")
+            assert not reply.proxy_conn_rsp.HasField("error")
+            async with await engine.next_proxy_stream() as peer:
+                peer.write(b"GET / HTTP/1.1\r\nHost: test\r\n\r\n")
+                await peer.drain()
+                status = await asyncio.wait_for(peer.readexactly(12), timeout=2)
+                assert status == b"HTTP/1.1 200"
+                assert not closed.is_set()
+            await asyncio.wait_for(closed.wait(), timeout=2)
+        finally:
+            serving.cancel()
+            await asyncio.gather(serving, return_exceptions=True)
+            await tunnel.close()
 
 
 @pytest.mark.asyncio

@@ -42,9 +42,10 @@ Real-engine tests are opt-in:
 RSTREAM_PYTHON_E2E=1 pytest tests/e2e
 ```
 
-The private-tunnel e2e matrix creates a tunnel, dials it by name and ID, runs
-the SDK stream-handshake `zero_rtt` option both enabled and disabled, exercises concurrent dials, and validates a
-direct WSGI handler through a private tunnel.
+The private-tunnel e2e matrix covers dialing by name and ID, concurrent
+dials and both settings of the SDK stream-handshake `zero_rtt` option.
+It also checks a direct WSGI handler and verifies that a streaming ASGI
+handler sees the client disconnect after the first event.
 
 Published HTTP tunnel checks are opt-in because they require the engine to serve
 published hosts. They cover both managed local forwarding and direct ASGI
