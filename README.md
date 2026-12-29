@@ -14,7 +14,7 @@ An rstream agent connects outbound to the edge, which routes traffic to the appl
 | --- | --- |
 | Application servers | Serve HTTP/1.1 through ASGI, WSGI or accepted bytestreams. |
 | Existing services | Forward tunnel connections to a local TCP port. |
-| Private connectivity | Dial bytestream tunnels by name or ID. |
+| Private connectivity | Dial byte streams by name or ID, including [private HTTP services without a listening port](https://github.com/rstreamlabs/rstream-python/blob/main/docs/tunnels/001-private-and-tcp.md#dial-a-private-http-service). |
 | Service discovery | Query inventory and watch lifecycle events with optional HTTP dependencies. |
 | Webhooks | Verify signatures and parse deliveries in your framework. |
 

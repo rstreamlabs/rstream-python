@@ -10,7 +10,8 @@ before choosing a public entrypoint.
 | --- | --- |
 | Serve HTTP directly from FastAPI, Flask or Django | The [ASGI or WSGI adapter](tunnels/000-http-applications.md#serve-fastapi-flask-or-django-in-process). |
 | Keep an application server, its WebSocket handling or its worker setup | [Local forwarding](tunnels/000-http-applications.md#keep-an-existing-application-server). |
-| Reach a private service or forward raw TCP | The [private and TCP walkthrough](tunnels/001-private-and-tcp.md). |
+| Call a private FastAPI service without opening a listening port | [Private HTTP over ASGI](tunnels/001-private-and-tcp.md#serve-fastapi-without-a-listening-port). |
+| Reach an existing HTTP server privately or publish raw TCP | The [private and TCP walkthrough](tunnels/001-private-and-tcp.md). |
 | Find services and respond to changes | [Inventory and watches](tunnels/003-inventory.md). |
 
 Use [Getting started](000-getting-started.md) to install and select a context.
@@ -63,8 +64,9 @@ shows how to run them and set read and body limits.
 
 ## Dial a private tunnel
 
-The [private example](tunnels/001-private-and-tcp.md#dial-a-private-http-service)
-starts an owner and proves that a Python caller can exchange data with it.
+To run a private API in the application process, [serve the ASGI application directly](tunnels/001-private-and-tcp.md#serve-fastapi-without-a-listening-port).
+If the service already listens on a port, [forward to that port](tunnels/001-private-and-tcp.md#forward-to-an-existing-http-server).
+In both cases the caller opens a stream with `await client.dial(name)`.
 
 ## Managed local forwarding
 
