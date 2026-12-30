@@ -83,4 +83,6 @@ includes environment setup, access requirements and the checkout example.
 
 ## Security and support
 
-Use [Security](SECURITY.md) to report vulnerabilities privately. Usage questions and reproducible bugs belong in [GitHub issues](https://github.com/rstreamlabs/rstream-python/issues); remove credentials and customer identifiers before sharing a reproduction. Licensed under [Apache-2.0](LICENSE).
+Follow the [security policy](https://github.com/rstreamlabs/rstream-python/blob/main/SECURITY.md) to report vulnerabilities privately. Usage questions and reproducible bugs belong in [GitHub issues](https://github.com/rstreamlabs/rstream-python/issues). Remove credentials and customer identifiers before sharing a reproduction.
+
+Licensed under [Apache-2.0](https://github.com/rstreamlabs/rstream-python/blob/main/LICENSE).
